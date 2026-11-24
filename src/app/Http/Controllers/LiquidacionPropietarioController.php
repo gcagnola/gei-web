@@ -277,6 +277,65 @@ final class LiquidacionPropietarioController extends Controller
             ->with('estado', $mensaje);
     }
 
+    public function estadosEnvios(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $datos = $request->validate([
+            'ids' => ['required', 'array', 'max:200'],
+            'ids.*' => ['required', 'integer', 'min:1'],
+        ]);
+
+        abort_unless(
+            Schema::hasTable('liquidaciones_propietarios_envios'),
+            503
+        );
+
+        $usuario = $request->user();
+
+        abort_unless($usuario && $usuario->activo, 403);
+
+        $sedes = $usuario->codigosSucursales();
+
+        $envios = DB::table('liquidaciones_propietarios_envios as e')
+            ->join(
+                'liquidaciones_propietarios as l',
+                'l.id',
+                '=',
+                'e.liquidacion_propietario_id'
+            )
+            ->leftJoin('usuarios as u', 'u.id', '=', 'e.usuario_id')
+            ->whereIn('e.liquidacion_propietario_id', $datos['ids'])
+            ->whereIn('l.sede', $sedes)
+            ->select([
+                'e.id',
+                'e.liquidacion_propietario_id',
+                'e.estado',
+                'e.documentos',
+                'e.intentos',
+                'e.email_destino',
+                'e.tipo_envio',
+                'e.enviado_at',
+                'e.intentado_at',
+                'e.updated_at',
+                'u.nombre as usuario_nombre',
+            ])
+            ->orderBy('e.liquidacion_propietario_id')
+            ->orderByDesc('e.id')
+            ->get();
+
+        foreach ($envios as $envio) {
+            $fecha = $envio->enviado_at ?? $envio->updated_at;
+
+            $envio->fecha_formateada = $fecha
+                ? \Carbon\Carbon::parse($fecha)
+                    ->timezone(config('app.timezone'))
+                    ->format('d/m/Y H:i:s')
+                : null;
+        }
+
+        return response()->json($envios)
+            ->header('Cache-Control', 'no-store');
+    }
+
     public function enviarEmail(Request $request, LiquidacionPropietario $liquidacion): RedirectResponse
     {
         $documentos = $this->documentosSolicitados($request);

@@ -495,6 +495,9 @@ Route::get('/archivo/unificacion', [UnificacionInmuebleController::class, 'index
         ->name('propietarios.liquidaciones.generar');
     Route::post('/propietarios/liquidaciones/generar', [LiquidacionPropietarioController::class, 'procesar'])
         ->name('propietarios.liquidaciones.procesar');
+    Route::get('/propietarios/liquidaciones/estados-envios', [LiquidacionPropietarioController::class, 'estadosEnvios'])
+        ->name('propietarios.liquidaciones.estados-envios');
+
     Route::post('/propietarios/liquidaciones/enviar-emails', [LiquidacionPropietarioController::class, 'enviarEmails'])
         ->name('propietarios.liquidaciones.enviar-emails');
     Route::post('/propietarios/liquidaciones/{liquidacion}/enviar-email', [LiquidacionPropietarioController::class, 'enviarEmail'])

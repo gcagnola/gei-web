@@ -408,6 +408,7 @@
                                             method="POST"
                                             action="{{ route('propietarios.liquidaciones.enviar-email', $liquidacion->id) }}"
                                             class="form-enviar-liquidacion"
+                                            data-liquidacion-id="{{ $liquidacion->id }}"
                                             data-email="{{ $liquidacion->email_destino }}"
                                             data-periodo="{{ $periodo }}"
                                             data-numero="{{ sprintf('%04d-%08d', 0, $liquidacion->numero_interno) }}"
@@ -419,6 +420,7 @@
                                                     name="documentos"
                                                     value="LIQUIDACION"
                                                     class="btn btn-sm btn-outline-success"
+                                                    data-documento-disponible="{{ (! $registroDocumentosDisponible || ! $tienePdf) ? '0' : '1' }}"
                                                     @disabled(! $registroDocumentosDisponible || ! $tienePdf || $envioPendiente)
                                                 >Liquidación</button>
                                                 <button
@@ -426,6 +428,7 @@
                                                     name="documentos"
                                                     value="IMPUESTOS"
                                                     class="btn btn-sm btn-outline-success"
+                                                    data-documento-disponible="{{ (! $registroDocumentosDisponible || ! $tienePdfImpuestos) ? '0' : '1' }}"
                                                     @disabled(! $registroDocumentosDisponible || ! $tienePdfImpuestos || $envioPendiente)
                                                 >Impuestos</button>
                                                 <button
@@ -433,6 +436,7 @@
                                                     name="documentos"
                                                     value="AMBOS"
                                                     class="btn btn-sm btn-outline-success"
+                                                    data-documento-disponible="{{ (! $registroDocumentosDisponible || ! $tienePdf || ! $tienePdfImpuestos) ? '0' : '1' }}"
                                                     @disabled(! $registroDocumentosDisponible || ! $tienePdf || ! $tienePdfImpuestos || $envioPendiente)
                                                 >Liq. + Imp.</button>
                                                 <button
@@ -440,6 +444,7 @@
                                                     name="documentos"
                                                     value="ARCA"
                                                     class="btn btn-sm btn-outline-success"
+                                                    data-documento-disponible="{{ (! $registroDocumentosDisponible || $cantidadArca === 0) ? '0' : '1' }}"
                                                     @disabled(! $registroDocumentosDisponible || $cantidadArca === 0 || $envioPendiente)
                                                 >ARCA</button>
                                                 <button
@@ -447,18 +452,26 @@
                                                     name="documentos"
                                                     value="TODOS"
                                                     class="btn btn-sm btn-success"
+                                                    data-documento-disponible="{{ (! $registroDocumentosDisponible || ! $tienePdf || ! $tienePdfImpuestos || $cantidadArca === 0) ? '0' : '1' }}"
                                                     @disabled(! $registroDocumentosDisponible || ! $tienePdf || ! $tienePdfImpuestos || $cantidadArca === 0 || $envioPendiente)
                                                 >Todos</button>
                                             </div>
                                         </form>
 
-                                        @if ($envioPendiente)
-                                            <span class="badge text-bg-warning mt-1">En cola</span>
-                                        @elseif ($ultimoEstadoEnvio)
-                                            <span class="badge text-bg-{{ $claseEstadoEnvio }} mt-1">
-                                                {{ $ultimoEstadoEnvio }}@if ($etiquetaUltimoDocumento) · {{ $etiquetaUltimoDocumento }}@endif
-                                            </span>
-                                        @endif
+                                        <div
+                                            class="estado-envio-liquidacion"
+                                            data-liquidacion-id="{{ $liquidacion->id }}"
+                                            data-estado="{{ $ultimoEstadoEnvio }}"
+                                            aria-live="polite"
+                                        >
+                                            @if ($envioPendiente)
+                                                <span class="badge text-bg-warning mt-1">En cola</span>
+                                            @elseif ($ultimoEstadoEnvio)
+                                                <span class="badge text-bg-{{ $claseEstadoEnvio }} mt-1">
+                                                    {{ $ultimoEstadoEnvio }}
+                                                </span>
+                                            @endif
+                                        </div>
                                     @else
                                         <span class="text-muted">Sin email asociado</span>
                                     @endif
@@ -746,6 +759,7 @@
                         formularioEnvio.appendChild(hidden);
                     }
                     hidden.value = documentos;
+                    formularioEnvio.dataset.programando = '1';
 
                     formularioEnvio.querySelectorAll('button[type="submit"]').forEach((boton) => {
                         boton.disabled = true;
@@ -807,4 +821,237 @@
             });
         });
     </script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const formularios = Array.from(
+                document.querySelectorAll('.form-enviar-liquidacion[data-liquidacion-id]')
+            );
+
+            if (!formularios.length) return;
+
+            const estados = new Map(
+                Array.from(document.querySelectorAll('.estado-envio-liquidacion'))
+                    .map(el => [el.dataset.liquidacionId, el])
+            );
+
+            const endpoint = @json(route('propietarios.liquidaciones.estados-envios'));
+
+            const documentos = {
+                LIQUIDACION: 'Liquidación',
+                IMPUESTOS: 'Impuestos',
+                AMBOS: 'Liq. + Imp.',
+                ARCA: 'ARCA',
+                TODOS: 'Todos'
+            };
+
+            const crearRegistroEnvio = (registro, completo = false) => {
+                const bloque = document.createElement('div');
+                bloque.className = 'border-bottom py-1';
+
+                let color = 'secondary';
+                let texto = registro.estado;
+
+                switch (registro.estado) {
+                    case 'PENDIENTE':
+                        color = 'warning';
+                        texto = registro.intentos > 0
+                            ? `Reintentando (${registro.intentos}/3)`
+                            : 'En cola';
+                        break;
+
+                    case 'PROCESANDO':
+                        color = 'primary';
+                        texto = 'Enviando…';
+                        break;
+
+                    case 'ENVIADO':
+                        color = 'success';
+                        texto = 'Enviado';
+                        break;
+
+                    case 'ERROR':
+                        color = 'danger';
+                        texto = 'Error de envío';
+                        break;
+                }
+
+                const badge = document.createElement('span');
+                badge.className = `badge text-bg-${color}`;
+                badge.textContent = texto;
+
+                if (registro.estado === 'ENVIADO') {
+                    badge.title = 'Aceptado por el servidor SMTP';
+                }
+
+                bloque.appendChild(badge);
+
+                const documento = document.createElement('span');
+                documento.className = 'small ms-1';
+                documento.textContent =
+                    documentos[registro.documentos] || registro.documentos || '';
+
+                bloque.appendChild(documento);
+
+                const fecha = document.createElement('div');
+                fecha.className = 'small text-muted';
+                fecha.textContent = registro.fecha_formateada || '';
+
+                bloque.appendChild(fecha);
+
+                if (completo) {
+                    const datos = [
+                        `Envío #${registro.id}`,
+                        `Destino: ${registro.email_destino || '—'}`,
+                        `Usuario: ${registro.usuario_nombre || '—'}`,
+                        `Tipo: ${registro.tipo_envio || '—'}`,
+                        `Intentos: ${registro.intentos}`
+                    ];
+
+                    datos.forEach(texto => {
+                        const linea = document.createElement('div');
+                        linea.className = 'small text-muted text-break';
+                        linea.textContent = texto;
+                        bloque.appendChild(linea);
+                    });
+                }
+
+                if (registro.estado === 'ERROR') {
+                    const aviso = document.createElement('div');
+                    aviso.className = 'small text-danger';
+                    aviso.textContent = 'El envío falló definitivamente.';
+                    bloque.appendChild(aviso);
+                }
+
+                return bloque;
+            };
+
+            const actualizarFila = (id, registros) => {
+                const elemento = estados.get(String(id));
+
+                if (!elemento || !registros.length) return;
+
+                const ultimo = registros[0];
+
+                const ocupado = registros.some(registro =>
+                    ['PENDIENTE', 'PROCESANDO'].includes(registro.estado)
+                );
+
+                elemento.dataset.estado = ocupado
+                    ? 'PENDIENTE'
+                    : ultimo.estado;
+
+                const firma = JSON.stringify(registros);
+
+                // No reconstruir el historial si no hubo cambios.
+                if (elemento.dataset.firma !== firma) {
+
+                    const abierto =
+                        elemento.querySelector('details')?.open || false;
+
+                    elemento.dataset.firma = firma;
+                    elemento.replaceChildren();
+
+                    // Últimos tres envíos visibles.
+                    registros.slice(0, 3).forEach(registro => {
+                        elemento.appendChild(
+                            crearRegistroEnvio(registro)
+                        );
+                    });
+
+                    // Historial completo desplegable.
+                    const historial = document.createElement('details');
+                    historial.className = 'small mt-2';
+                    historial.open = abierto;
+
+                    const titulo = document.createElement('summary');
+                    titulo.className = 'text-primary';
+                    titulo.style.cursor = 'pointer';
+                    titulo.textContent =
+                        `Historial de envíos (${registros.length})`;
+
+                    historial.appendChild(titulo);
+
+                    registros.forEach(registro => {
+                        historial.appendChild(
+                            crearRegistroEnvio(registro, true)
+                        );
+                    });
+
+                    elemento.appendChild(historial);
+                }
+
+                const formulario = formularios.find(
+                    f => f.dataset.liquidacionId === String(id)
+                );
+
+                formulario?.querySelectorAll(
+                    'button[data-documento-disponible]'
+                ).forEach(boton => {
+                    boton.disabled =
+                        ocupado ||
+                        formulario.dataset.programando === '1' ||
+                        boton.dataset.documentoDisponible !== '1';
+                });
+            };
+
+            const consultarEstados = async () => {
+                try {
+                    for (let i = 0; i < formularios.length; i += 100) {
+                        const url = new URL(endpoint, window.location.origin);
+
+                        formularios.slice(i, i + 100).forEach(formulario => {
+                            url.searchParams.append(
+                                'ids[]',
+                                formulario.dataset.liquidacionId
+                            );
+                        });
+
+                        const respuesta = await fetch(url, {
+                            headers: { 'Accept': 'application/json' },
+                            credentials: 'same-origin',
+                            cache: 'no-store'
+                        });
+
+                        if (!respuesta.ok) {
+                            throw new Error(`HTTP ${respuesta.status}`);
+                        }
+
+                        const registros = await respuesta.json();
+                        const grupos = new Map();
+
+                        registros.forEach(registro => {
+                            const id = String(
+                                registro.liquidacion_propietario_id
+                            );
+
+                            if (!grupos.has(id)) {
+                                grupos.set(id, []);
+                            }
+
+                            grupos.get(id).push(registro);
+                        });
+
+                        grupos.forEach((envios, id) => {
+                            actualizarFila(id, envios);
+                        });
+                    }
+                } catch (error) {
+                    console.warn('No se pudo actualizar el estado de los emails.');
+                } finally {
+                    const pendientes = Array.from(estados.values()).some(
+                        el => ['PENDIENTE', 'PROCESANDO'].includes(el.dataset.estado)
+                    );
+
+                    window.setTimeout(
+                        consultarEstados,
+                        pendientes ? 3000 : 15000
+                    );
+                }
+            };
+
+            consultarEstados();
+        });
+    </script>
+
 @endsection
