@@ -1,0 +1,174 @@
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
+
+/**
+ * SOLO STAGING FISCAL DOCUMENTAL. No modifica inmuebles, vinculos, boletas,
+ * saldos, cuentas corrientes, distribución contractual ni evidencias V7.
+ * Importa copias completas e INMUTABLES y omite contenido repetido.
+ */
+final class SincronizarFiscalCobolDiario extends Command
+{
+    protected $signature = 'impuestos:cobol-sincronizar-diario
+        {archivo : Nombre SF_DIARIO_xxx.json o ST_DIARIO_xxx.json en storage privado}
+        {--aplicar : Inserción documental en las tablas fiscales}
+        {--confirmar= : Para aplicar debe ser IMPORTACION_FISCAL}';
+
+    protected $description = 'Importa copia COBOL fiscal verificada, solo staging, sin generar obligaciones';
+
+    private const TABLAS = [
+        'partidas' => 'impuestos_cobol_partidas',
+        'novedades' => 'impuestos_cobol_novedades',
+        'distribuciones' => 'impuestos_cobol_distribuciones',
+    ];
+    private const HEX_LARGO = ['partidas' => 172, 'novedades' => 120, 'distribuciones' => 112];
+
+    public function handle(): int
+    {
+        try {
+            $this->ejecutar();
+            return self::SUCCESS;
+        } catch (\Throwable $ex) {
+            $this->error('SIN MODIFICAR OTRAS TABLAS. Error: '.$ex->getMessage());
+            return self::FAILURE;
+        }
+    }
+
+    private function ejecutar(): void
+    {
+        $nombre = (string) $this->argument('archivo');
+        if (! preg_match('/^(SF|ST)_DIARIO_[a-f0-9]{16}\.json$/D', $nombre)) {
+            throw new RuntimeException('Nombre de archivo fiscal diario no permitido.');
+        }
+        $dir = storage_path('app/private/importaciones/impuestos_cobol');
+        $ruta = $dir.'/'.$nombre;
+        if (! File::isFile($ruta) || is_link($ruta)) {
+            throw new RuntimeException('Archivo inexistente o enlace simbólico: '.$nombre);
+        }
+        foreach (['impuestos_cobol_fotografias', ...array_values(self::TABLAS)] as $t) {
+            if (! Schema::hasTable($t)) throw new RuntimeException('Falta tabla: '.$t);
+        }
+        $data = json_decode(File::get($ruta), true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($data) || ! is_array($data['foto'] ?? null)) {
+            throw new RuntimeException('JSON sin metadatos válidos.');
+        }
+        $f = $data['foto'];
+        if ((string) ($f['codigo'] ?? '') !== substr($nombre, 0, -5)) {
+            throw new RuntimeException('El código de la copia no coincide con su archivo.');
+        }
+        $sede = substr($nombre, 0, 2);
+        if (($f['carpeta_origen'] ?? '') !== 'RESPALDO_FEDORA_'.$sede) {
+            throw new RuntimeException('Origen fiscal inesperado.');
+        }
+        foreach (['maepart', 'novpart', 'impacar'] as $parte) {
+            if (! preg_match('/^[0-9a-f]{64}$/D', (string) ($f['sha256_'.$parte] ?? ''))) {
+                throw new RuntimeException('Hash inválido: '.$parte);
+            }
+        }
+        $huella = substr(hash('sha256', implode('|', [
+            $f['sha256_maepart'], $f['sha256_novpart'], $f['sha256_impacar'],
+        ])), 0, 16);
+        if ($f['codigo'] !== $sede.'_DIARIO_'.$huella) {
+            throw new RuntimeException('El código no coincide con los tres hashes.');
+        }
+        foreach (self::TABLAS as $grupo => $tabla) {
+            if (! is_array($data[$grupo] ?? null) || ! array_is_list($data[$grupo])) {
+                throw new RuntimeException('Grupo inválido: '.$grupo);
+            }
+            if ((int) ($f['cantidad_'.$grupo] ?? -1) !== count($data[$grupo])) {
+                throw new RuntimeException('Cantidad incorrecta en '.$grupo);
+            }
+            $claves = [];
+            foreach ($data[$grupo] as $r) {
+                if (! is_array($r) || ! isset($r['registro_hex']) ||
+                    ! preg_match('/^[0-9a-f]{'.self::HEX_LARGO[$grupo].'}$/D', (string) $r['registro_hex'])) {
+                    throw new RuntimeException('Registro hexadecimal inválido en '.$grupo);
+                }
+                $k = implode('|', [(string) ($r['tipo'] ?? ''), (string) ($r['partida'] ?? ''),
+                    (string) ($r['sucursal_cobol'] ?? ''),
+                    $grupo === 'distribuciones' ? (string) ($r['cuenta_inquilino_cobol'] ?? '') : '']);
+                if (isset($claves[$k])) throw new RuntimeException('Clave duplicada en '.$grupo.': '.$k);
+                $claves[$k] = true;
+                if (! preg_match('/^[0-9]$/D', (string) ($r['sucursal_cobol'] ?? ''))) {
+                    throw new RuntimeException('Sucursal COBOL inválida en '.$grupo);
+                }
+                if ($grupo === 'partidas' && ! preg_match('/^[0-9]{11}$/D', (string) ($r['cuenta_propietario_cobol'] ?? ''))) {
+                    throw new RuntimeException('Cuenta propietario incorrecta');
+                }
+                if ($grupo === 'distribuciones' && ! preg_match('/^[0-9]{11}$/D', (string) ($r['cuenta_inquilino_cobol'] ?? ''))) {
+                    throw new RuntimeException('Cuenta inquilino incorrecta');
+                }
+                if ($grupo === 'novedades' && (!is_numeric($r['importe'] ?? null) || !preg_match('/^[0-9]{8}$/D', (string) ($r['fecha_vencimiento_cobol'] ?? '')))) {
+                    throw new RuntimeException('Importe o fecha incorrecta en NOVPART');
+                }
+            }
+        }
+        $this->line('Copia: '.$f['codigo']);
+        $this->line('Partidas='.count($data['partidas']).' Novedades='.count($data['novedades']).' Distribuciones='.count($data['distribuciones']));
+        $anterior = DB::table('impuestos_cobol_fotografias')->where('codigo', $f['codigo'])->first();
+        if ($anterior !== null) {
+            $this->validarAnterior($anterior, $f, $data);
+            $this->info('SIN NOVEDADES: esta copia ya está registrada con sus mismos hashes y cantidades.');
+            return;
+        }
+        if (! $this->option('aplicar')) {
+            $this->warn('SIMULACIÓN. No se modificó PostgreSQL.');
+            return;
+        }
+        if ($this->option('confirmar') !== 'IMPORTACION_FISCAL') {
+            throw new RuntimeException('Para aplicar indicar --aplicar --confirmar=IMPORTACION_FISCAL.');
+        }
+        DB::transaction(function () use ($f, $data): void {
+            // Impide que dos ejecuciones creen a la vez el mismo lote.
+            DB::select('SELECT pg_advisory_xact_lock(?)', [2146721109]);
+            $prev = DB::table('impuestos_cobol_fotografias')->where('codigo', $f['codigo'])->first();
+            if ($prev !== null) {
+                $this->validarAnterior($prev, $f, $data);
+                return;
+            }
+            $id = DB::table('impuestos_cobol_fotografias')->insertGetId([
+                'codigo' => $f['codigo'],
+                'carpeta_origen' => $f['carpeta_origen'],
+                'sha256_maepart' => $f['sha256_maepart'],
+                'sha256_novpart' => $f['sha256_novpart'],
+                'sha256_impacar' => $f['sha256_impacar'],
+                'cantidad_partidas' => count($data['partidas']),
+                'cantidad_novedades' => count($data['novedades']),
+                'cantidad_distribuciones' => count($data['distribuciones']),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            foreach (self::TABLAS as $grupo => $tabla) {
+                foreach (array_chunk($data[$grupo], 300) as $chunk) {
+                    $registros = array_map(static fn (array $r): array =>
+                        ['fotografia_id' => $id, ...$r], $chunk);
+                    DB::table($tabla)->insert($registros);
+                }
+            }
+        }, 3);
+        $this->info('COPIA FISCAL IMPORTADA EN STAGING. Sin boletas, saldos ni movimientos.');
+    }
+
+    private function validarAnterior(object $prev, array $f, array $data): void
+    {
+        foreach (['maepart', 'novpart', 'impacar'] as $p) {
+            if ((string) $prev->{'sha256_'.$p} !== (string) $f['sha256_'.$p]) {
+                throw new RuntimeException('El código de copia ya existe con contenido diferente.');
+            }
+        }
+        foreach (self::TABLAS as $grupo => $tabla) {
+            if ((int) $prev->{'cantidad_'.$grupo} !== count($data[$grupo])) {
+                throw new RuntimeException('Existe copia con distinta cantidad.');
+            }
+            $cuenta = DB::table($tabla)->where('fotografia_id', $prev->id)->count();
+            if ($cuenta !== count($data[$grupo])) {
+                throw new RuntimeException('Copia anterior incompleta: '.$grupo);
+            }
+        }
+    }
+}

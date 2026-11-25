@@ -404,6 +404,16 @@ Route::middleware('auth')->group(function () {
         ->name('inmuebles.maestro.consolidar.comparar');
 
     // Compatibilidad con enlaces antiguos: ya no se consulta el maestro paralelo.
+    // GEI_IMPUESTOS_INMUEBLE_V1_20261124: módulo propio, siempre dentro del auth actual.
+    Route::get('/archivo/inmuebles/{inmueble}/impuestos', [\App\Http\Controllers\InmuebleImpuestosController::class, 'index'])
+        ->whereNumber('inmueble')->name('inmuebles.impuestos.index');
+    Route::post('/archivo/inmuebles/{inmueble}/impuestos/servicios', [\App\Http\Controllers\InmuebleImpuestosController::class, 'guardarServicio'])
+        ->whereNumber('inmueble')->name('inmuebles.impuestos.servicios.store');
+    Route::post('/archivo/inmuebles/{inmueble}/impuestos/boletas', [\App\Http\Controllers\InmuebleImpuestosController::class, 'guardarBoleta'])
+        ->whereNumber('inmueble')->name('inmuebles.impuestos.boletas.store');
+    Route::get('/archivo/inmuebles/{inmueble}/impuestos/boletas/{boleta}/pdf', [\App\Http\Controllers\InmuebleImpuestosController::class, 'verPdf'])
+        ->whereNumber('inmueble')->whereNumber('boleta')->name('inmuebles.impuestos.pdf');
+
     Route::get('/archivo/inmuebles', static function (\Illuminate\Http\Request $request) {
         $parametros = $request->only(['sede', 'buscar', 'seleccionar', 'page', 'revision']);
         $estado = strtoupper((string) $request->query('estado', 'ACTIVO'));

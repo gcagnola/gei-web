@@ -380,6 +380,7 @@
             </div>
         </div>
     @elseif($tab === 'inmuebles')
+        @include('clientes-maestro.partials.impuestos-periodos-v7')
         @php
             $inmuebles = $vinculosOperativos['inmuebles'];
             // GEI_FICHA_CONTRATO_AMBOS_ROLES_20261030

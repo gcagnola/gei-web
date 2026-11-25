@@ -157,6 +157,8 @@
                         <a href="{{ route('inmuebles.maestro.index', [...$base, 'page' => $inmuebles->currentPage()]) }}" class="btn-close" aria-label="Cerrar detalle"></a>
                     </div>
                     <div class="card-body">
+                    {{-- GEI_IMPUESTOS_INMUEBLE_V1_20261124 --}}
+                    <div class="mb-3"><a class="btn btn-outline-primary btn-sm" href="{{ route('inmuebles.impuestos.index', ['inmueble'=>$detalle->id, 'sede'=>$sede]) }}">Impuestos y servicios del inmueble</a></div>
                         <div class="border rounded p-2 mb-3">
                             <div class="d-flex justify-content-between align-items-center mb-1"><strong>Sede</strong><span class="badge text-bg-primary">{{ $detalle->sede_codigo ?: 'Revisar' }}</span></div>
                             <div class="small text-muted">Determinada con datos de inmuebles, orígenes y contratos operativos.</div>
