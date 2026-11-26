@@ -483,7 +483,6 @@ Route::get('/archivo/unificacion', [UnificacionInmuebleController::class, 'index
     Route::get('/comprobantes-arca/{periodo}/{archivo}/ver', [ComprobanteArcaController::class, 'ver'])
         ->where('periodo', '(19|20)\d{2}(0[1-9]|1[0-2])')
         ->where('archivo', '[A-Za-z0-9._-]+')
-        ->middleware(SoloAdministradorGlobal::class)
         ->name('comprobantes-arca.ver');
 
     Route::get('/comprobantes-arca/lote/{lote}/{archivo}/ver', [\App\Http\Controllers\ComprobanteArcaLoteController::class, 'ver'])
