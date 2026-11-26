@@ -15,16 +15,15 @@ use RuntimeException;
  */
 final class PublicarPartidasImpuestosCobolV4 extends Command
 {
-    protected $signature = 'impuestos:cobol-publicar-v4 {--aplicar : Vincula solo claves corroboradas (Desarrollo)} {--confirmar= : Confirmación explícita: DESARROLLO} {--esperadas= : Cantidad exacta corroborada en la última auditoría} {--exportar : Guarda CSV de evidencias}';
+    protected $signature = 'impuestos:cobol-publicar-v4 {--aplicar : Vincula solo claves corroboradas} {--confirmar= : Confirmación explícita: DESARROLLO o PRODUCCION} {--esperadas= : Cantidad exacta corroborada en la última auditoría} {--huella= : SHA-256 obligatorio para publicar en Produccion} {--exportar : Guarda CSV de evidencias}';
     protected $description = 'Vincula exclusivamente partidas corroboradas por ambas cuentas COBOL; simula por defecto';
 
     public function handle(): int
     {
-        // En Produccion se permite exclusivamente la auditoria de lectura.
-        // La publicacion de vinculos y la exportacion CSV siguen bloqueadas.
-        if (app()->environment('production') &&
-            ($this->option('aplicar') || $this->option('exportar'))) {
-            $this->error('En Produccion solo se permite simular sin exportar.');
+        // En Produccion la exportacion sigue bloqueada.
+        // La publicacion requiere confirmacion, cantidad y huella exactas.
+        if (app()->environment('production') && $this->option('exportar')) {
+            $this->error('Exportacion CSV bloqueada en Produccion.');
             return self::FAILURE;
         }
         foreach (['impuestos_cobol_fotografias','impuestos_cobol_partidas',
@@ -37,9 +36,14 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
             }
         }
 
-        if ($this->option('aplicar') && (string)$this->option('confirmar') !== 'DESARROLLO') {
-            $this->error('Para vincular, indicar --aplicar --confirmar=DESARROLLO.');
-            return self::FAILURE;
+        if ($this->option('aplicar')) {
+            $confirmacion = app()->environment('production')
+                ? 'PRODUCCION' : 'DESARROLLO';
+
+            if ((string)$this->option('confirmar') !== $confirmacion) {
+                $this->error('Confirmacion incorrecta para el entorno.');
+                return self::FAILURE;
+            }
         }
         $canonRaw = [];
         $tieneCanon = Schema::hasColumn('inmuebles', 'id_inmueble_canonico');
@@ -258,6 +262,12 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
         $huella = hash('sha256', implode("\n", array_map(static fn (array $r): string =>
             $r['tipo'].'|'.$r['partida'].'|'.$r['sucursal_cobol'].'|'.$r['inmueble_id'], $vinculosPublicables)));
         $this->line('HUELLA DEL LOTE: '.$huella);
+
+        if ($this->option('aplicar') && app()->environment('production') &&
+            !hash_equals($huella, (string)($this->option('huella') ?? ''))) {
+            $this->error('Huella incorrecta o ausente. Publicacion bloqueada.');
+            return self::FAILURE;
+        }
         if ($this->option('aplicar') && (! ctype_digit((string)$this->option('esperadas')) ||
             (int)$this->option('esperadas') !== count($vinculosPublicables))) {
             $this->error('Cantidad corroborada distinta de --esperadas. Publicación bloqueada.');
