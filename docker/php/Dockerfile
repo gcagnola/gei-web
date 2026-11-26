@@ -25,6 +25,7 @@ RUN apt-get update \
         intl \
         mbstring \
         opcache \
+        pcntl \
         pdo_pgsql \
         pgsql \
         zip \

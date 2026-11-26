@@ -493,7 +493,6 @@ Route::get('/archivo/unificacion', [UnificacionInmuebleController::class, 'index
     Route::get('/comprobantes-arca/{periodo}/{archivo}/ver', [ComprobanteArcaController::class, 'ver'])
         ->where('periodo', '(19|20)\d{2}(0[1-9]|1[0-2])')
         ->where('archivo', '[A-Za-z0-9._-]+')
-        ->middleware(SoloAdministradorGlobal::class)
         ->name('comprobantes-arca.ver');
 
     Route::get('/comprobantes-arca/lote/{lote}/{archivo}/ver', [\App\Http\Controllers\ComprobanteArcaLoteController::class, 'ver'])
@@ -505,6 +504,9 @@ Route::get('/archivo/unificacion', [UnificacionInmuebleController::class, 'index
         ->name('propietarios.liquidaciones.generar');
     Route::post('/propietarios/liquidaciones/generar', [LiquidacionPropietarioController::class, 'procesar'])
         ->name('propietarios.liquidaciones.procesar');
+    Route::get('/propietarios/liquidaciones/estados-envios', [LiquidacionPropietarioController::class, 'estadosEnvios'])
+        ->name('propietarios.liquidaciones.estados-envios');
+
     Route::post('/propietarios/liquidaciones/enviar-emails', [LiquidacionPropietarioController::class, 'enviarEmails'])
         ->name('propietarios.liquidaciones.enviar-emails');
     Route::post('/propietarios/liquidaciones/{liquidacion}/enviar-email', [LiquidacionPropietarioController::class, 'enviarEmail'])
