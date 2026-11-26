@@ -99,9 +99,11 @@ def _aplicar_excepcion_controlada(periodo: str, validaciones: list[dict]) -> Non
     for validacion in validaciones:
         validacion['motivo_exclusion'] = ''
         if (
-            periodo == EXCEPCION_DAILOC_202610['periodo']
+            (periodo, validacion['numero']) in {
+                ('202610', 94),
+                ('202611', 91),
+            }
             and validacion['cuenta'] == EXCEPCION_DAILOC_202610['cuenta']
-            and validacion['numero'] == EXCEPCION_DAILOC_202610['numero']
             and validacion['estado'] == 'DIFERENCIA'
             and Decimal(validacion['diferencia_impuestos']) == EXCEPCION_DAILOC_202610['diferencia_impuestos']
             and Decimal(validacion['diferencia_propietario']) == EXCEPCION_DAILOC_202610['diferencia_propietario']
