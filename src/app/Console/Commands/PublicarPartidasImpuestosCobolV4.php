@@ -20,8 +20,11 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
 
     public function handle(): int
     {
-        if (app()->environment('production')) {
-            $this->error('Bloqueado en entorno production.');
+        // En Produccion se permite exclusivamente la auditoria de lectura.
+        // La publicacion de vinculos y la exportacion CSV siguen bloqueadas.
+        if (app()->environment('production') &&
+            ($this->option('aplicar') || $this->option('exportar'))) {
+            $this->error('En Produccion solo se permite simular sin exportar.');
             return self::FAILURE;
         }
         foreach (['impuestos_cobol_fotografias','impuestos_cobol_partidas',
