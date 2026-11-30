@@ -11,9 +11,10 @@ use Throwable;
 final class PrepararServiciosImpuestosCobolV5 extends Command
 {
     protected $signature = 'impuestos:cobol-servicios-v5
-        {--aplicar : Crea únicamente servicios fiscales inequívocos en Desarrollo}
-        {--confirmar= : Confirmación explícita: DESARROLLO}
-        {--esperadas= : Cantidad exacta de servicios nuevos mostrada en la simulación}';
+        {--aplicar : Crea únicamente servicios fiscales inequívocos}
+        {--confirmar= : Confirmación explícita: DESARROLLO o PRODUCCION}
+        {--esperadas= : Cantidad exacta de servicios nuevos mostrada en la simulación}
+        {--huella= : SHA-256 obligatorio para publicar en Produccion}';
 
     protected $description = 'Incorpora cuentas fiscales COBOL corroboradas como suministros de inmuebles (simula por defecto)';
 
@@ -26,13 +27,13 @@ final class PrepararServiciosImpuestosCobolV5 extends Command
 
     public function handle(): int
     {
-        if (app()->environment('production')) {
-            $this->error('BLOQUEADO: app environment production.');
-            return self::FAILURE;
-        }
         $aplicar = (bool) $this->option('aplicar');
-        if ($aplicar && (string) $this->option('confirmar') !== 'DESARROLLO') {
-            $this->error('Para aplicar: --aplicar --confirmar=DESARROLLO --esperadas=N');
+        $produccion = app()->environment('production');
+
+        $confirmacion = $produccion ? 'PRODUCCION' : 'DESARROLLO';
+
+        if ($aplicar && (string) $this->option('confirmar') !== $confirmacion) {
+            $this->error('Confirmacion incorrecta para el entorno.');
             return self::FAILURE;
         }
         foreach (['impuestos_cobol_vinculos', 'prestadores_servicios', 'inmuebles_servicios', 'servicios_boletas'] as $t) {
@@ -134,6 +135,20 @@ final class PrepararServiciosImpuestosCobolV5 extends Command
             }
         }
 
+        // Huella deterministica de los servicios nuevos propuestos.
+        $firmas = array_map(
+            static fn(array $fila): string => json_encode([
+                $fila['impuesto_cobol_vinculo_id'],
+                $fila['inmueble_id'],
+                $fila['prestador_id'],
+                $fila['identificador_externo'],
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            $nuevos
+        );
+
+        sort($firmas, SORT_STRING);
+        $huella = hash('sha256', implode("\n", $firmas));
+
         $this->line('GEI COBOL V5: sincronizacion segura de identificadores fiscales');
         $this->table(['Resultado','Cantidad'], array_map(
             fn($k,$v)=>[$k,$v],array_keys($conteos),array_values($conteos)
@@ -145,6 +160,8 @@ final class PrepararServiciosImpuestosCobolV5 extends Command
                 fn($r)=>$r[0].' -> inmueble #'.$r[1], $muestras
             )));
         }
+        $this->line('HUELLA SERVICIOS NUEVOS: '.$huella);
+
         if (! $aplicar) {
             $this->info('SIMULACIÓN: No se escribieron datos. No se crean boletas ni movimientos.');
             return self::SUCCESS;
@@ -156,6 +173,12 @@ final class PrepararServiciosImpuestosCobolV5 extends Command
                 .' solo después de revisar la simulación.');
             return self::FAILURE;
         }
+        if ($aplicar && $produccion &&
+            ! hash_equals($huella, (string) ($this->option('huella') ?? ''))) {
+            $this->error('Huella incorrecta o ausente. Publicacion bloqueada.');
+            return self::FAILURE;
+        }
+
         if ($conteos['VINCULO_INCONSISTENTE'] > 0) {
             $this->error('Hay vínculos inconsistente(s); no se aplica ningún cambio.');
             return self::FAILURE;
