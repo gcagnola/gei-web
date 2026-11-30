@@ -20,7 +20,8 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
         {--aplicar : Guardar sólo evidencias documentales en Desarrollo}
         {--confirmar= : Confirmación explícita DESARROLLO}
         {--esperadas= : Total de identidades únicas esperado}
-        {--concordantes= : Identidades contractuales concordantes esperadas}';
+        {--concordantes= : Identidades contractuales concordantes esperadas}
+        {--sha256= : SHA-256 obligatorio del CSV V6 para publicar en Produccion}';
 
     protected $description = 'Publicar para consulta las novedades y evidencias de V6 sin crear obligaciones';
 
@@ -116,13 +117,19 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
 
     private function ejecutar(): void
     {
-        // En Produccion se permite exclusivamente simular la conciliacion.
-        // La publicacion documental permanece bloqueada hasta habilitar
-        // confirmacion, cantidades y SHA256 del informe V6.
-        if (app()->environment('production') && $this->option('aplicar')) {
-            throw new RuntimeException(
-                'V7/V14: publicacion bloqueada en Produccion; solo simulacion.'
-            );
+        $produccion = app()->environment('production');
+        $aplicar = (bool) $this->option('aplicar');
+
+        if ($aplicar) {
+            $confirmacion = $produccion ? 'PRODUCCION' : 'DESARROLLO';
+
+            if ((string) $this->option('confirmar') !== $confirmacion) {
+                throw new RuntimeException('Confirmacion incorrecta para el entorno.');
+            }
+
+            if ($produccion && trim((string) $this->option('csv')) === '') {
+                throw new RuntimeException('En Produccion --csv es obligatorio.');
+            }
         }
         foreach ([
             'impuestos_cobol_evidencias_periodo','impuestos_cobol_novedades',
@@ -132,9 +139,7 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
         ] as $t) {
             if (! Schema::hasTable($t)) throw new RuntimeException('Falta tabla '.$t);
         }
-        if ($this->option('aplicar') && $this->option('confirmar') !== 'DESARROLLO') {
-            throw new RuntimeException('Para aplicar usar --confirmar=DESARROLLO.');
-        }
+
         $dir = storage_path('app/private/importaciones/impuestos_cobol');
         $nombre = (string)($this->option('csv') ?? '');
         if ($nombre === '') {
@@ -154,6 +159,17 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
         }
         $sha = hash_file('sha256', $real);
         if (!is_string($sha)) throw new RuntimeException('No se pudo leer SHA256.');
+
+        if ($aplicar && $produccion) {
+            $shaEsperado = strtolower(trim((string) $this->option('sha256')));
+
+            if (! preg_match('/^[a-f0-9]{64}$/D', $shaEsperado)
+                || ! hash_equals($shaEsperado, $sha)) {
+                throw new RuntimeException(
+                    'SHA256 del CSV V6 incorrecto o ausente. Publicacion bloqueada.'
+                );
+            }
+        }
 
         // Volver a contrastar TODO NOVPART vinculado: un CSV anterior deja de ser
         // admisible si aparecieron nuevas novedades o cambiaron los datos maestros.
