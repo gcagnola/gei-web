@@ -19,7 +19,8 @@ final class AuditarDistribucionImpuestosCobolV6 extends Command
 {
     protected $signature = 'impuestos:cobol-auditar-periodos-v6
         {--inmueble= : Acotar el análisis a un inmueble físico canónico}
-        {--exportar : Exportar CSV privado de la auditoría}';
+        {--exportar : Exportar CSV privado de la auditoría}
+        {--confirmar= : Confirmación para exportar en Produccion}';
 
     protected $description = 'Audita novedades COBOL y porcentajes por cuenta y vigencia de contrato; sin escrituras operativas';
 
@@ -54,9 +55,14 @@ final class AuditarDistribucionImpuestosCobolV6 extends Command
 
     public function handle(): int
     {
-        // La operación es de lectura, pero exige entorno no productivo por política GeI.
-        if (app()->environment('production')) {
-            $this->error('Este comando de auditoría se habilitó sólo para Desarrollo.');
+        // La auditoria V6 no modifica PostgreSQL.
+        // En Produccion, generar el CSV privado exige confirmacion.
+        if (app()->environment('production')
+            && $this->option('exportar')
+            && (string) $this->option('confirmar') !== 'PRODUCCION') {
+            $this->error(
+                'Para exportar V6 en Produccion usar --exportar --confirmar=PRODUCCION.'
+            );
             return self::FAILURE;
         }
         $exigidas = [
