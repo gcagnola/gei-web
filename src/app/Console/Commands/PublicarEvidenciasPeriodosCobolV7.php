@@ -116,9 +116,13 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
 
     private function ejecutar(): void
     {
-        // Confirmación manual adicional: las ejecuciones productivas están prohibidas.
-        if (app()->environment('production')) {
-            throw new RuntimeException('Prohibido en entorno production.');
+        // En Produccion se permite exclusivamente simular la conciliacion.
+        // La publicacion documental permanece bloqueada hasta habilitar
+        // confirmacion, cantidades y SHA256 del informe V6.
+        if (app()->environment('production') && $this->option('aplicar')) {
+            throw new RuntimeException(
+                'V7/V14: publicacion bloqueada en Produccion; solo simulacion.'
+            );
         }
         foreach ([
             'impuestos_cobol_evidencias_periodo','impuestos_cobol_novedades',
