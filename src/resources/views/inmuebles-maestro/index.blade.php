@@ -26,6 +26,9 @@
             <div class="text-muted small">Maestro operativo: public.inmuebles · Sin filtro por período · Solo lectura</div>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @if($administradorGlobal && auth()->user()?->perfil?->puedeVerModulo('ARCHIVO_CLIENTES'))
+                <a class="btn btn-outline-primary btn-sm" href="{{ route('inmuebles.impuestos.inventario') }}">Inventario de impuestos y servicios</a>
+            @endif
             <span class="badge text-bg-primary">Maestro público · GeI-Web</span>
         </div>
     </div>
@@ -147,6 +150,7 @@
         </div>
 
         @if($detalle)
+
             <div class="col-xl-4">
                 <div class="card border-0 shadow-sm" id="detalle-inmueble">
                     <div class="card-header bg-white d-flex justify-content-between align-items-start gap-2">
@@ -157,8 +161,6 @@
                         <a href="{{ route('inmuebles.maestro.index', [...$base, 'page' => $inmuebles->currentPage()]) }}" class="btn-close" aria-label="Cerrar detalle"></a>
                     </div>
                     <div class="card-body">
-                    {{-- GEI_IMPUESTOS_INMUEBLE_V1_20261124 --}}
-                    <div class="mb-3"><a class="btn btn-outline-primary btn-sm" href="{{ route('inmuebles.impuestos.index', ['inmueble'=>$detalle->id, 'sede'=>$sede]) }}">Impuestos y servicios del inmueble</a></div>
                         <div class="border rounded p-2 mb-3">
                             <div class="d-flex justify-content-between align-items-center mb-1"><strong>Sede</strong><span class="badge text-bg-primary">{{ $detalle->sede_codigo ?: 'Revisar' }}</span></div>
                             <div class="small text-muted">Determinada con datos de inmuebles, orígenes y contratos operativos.</div>
@@ -190,13 +192,6 @@
                             <p class="small text-muted">Sin cuentas de propietario asociadas a esta sede.</p>
                         @endforelse
 
-                        <h3 class="h6 mt-3">Partidas</h3>
-                        @forelse($partidas as $p)
-                            <div class="small">{{ $p->partida }} · {{ $p->activo ? 'Activa' : 'Histórica' }}</div>
-                        @empty
-                            <p class="small text-muted">Sin partidas registradas.</p>
-                        @endforelse
-
                         <h3 class="h6 mt-3">Contratos del inmueble</h3>
                         @forelse($contratos as $c)
                             <div class="border-bottom py-2 small">
@@ -225,6 +220,17 @@
                         @empty
                             <p class="small text-muted">Sin contratos asociados a esta sede.</p>
                         @endforelse
+                        <h3 class="h6 mt-3">Impuestos y servicios</h3>
+                        <div class="mb-2"><a class="btn btn-outline-primary btn-sm" href="{{ route('inmuebles.impuestos.index', ['inmueble'=>$detalle->id, 'sede'=>$sede]) }}">Consultar impuestos, servicios y boletas</a></div>
+                        <p class="small text-muted">La consulta del inmueble incluye sus vínculos físicos registrados. Para otras partidas, consultar las cuentas COBOL de propietarios e inquilinos.</p>
+                        <details class="small">
+                            <summary>Partidas del maestro de inmuebles ({{ $partidas->count() }})</summary>
+                            @forelse($partidas as $p)
+                                <div>{{ $p->partida }} · {{ $p->activo ? 'Activa' : 'Histórica' }}</div>
+                            @empty
+                                <p class="text-muted mb-0">Sin partidas en el maestro de inmuebles.</p>
+                            @endforelse
+                        </details>
                     </div>
                 </div>
             </div>

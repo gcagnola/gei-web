@@ -7,10 +7,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
+use Illuminate\Support\Facades\Artisan;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
- * SOLO STAGING FISCAL DOCUMENTAL. No modifica inmuebles, vinculos, boletas,
- * saldos, cuentas corrientes, distribución contractual ni evidencias V7.
+ * Importación documental; la fase operativa es explícita y posterior.
+ * No modifica boletas, saldos, cuentas corrientes ni evidencias V7.
  * Importa copias completas e INMUTABLES y omite contenido repetido.
  */
 final class SincronizarFiscalCobolDiario extends Command
@@ -18,7 +20,8 @@ final class SincronizarFiscalCobolDiario extends Command
     protected $signature = 'impuestos:cobol-sincronizar-diario
         {archivo : Nombre SF_DIARIO_xxx.json o ST_DIARIO_xxx.json en storage privado}
         {--aplicar : Inserción documental en las tablas fiscales}
-        {--confirmar= : Para aplicar debe ser IMPORTACION_FISCAL}';
+        {--confirmar= : Para aplicar debe ser IMPORTACION_FISCAL}
+        {--operativo= : Después de importar, sincroniza vínculos y servicios; DESARROLLO o PRODUCCION}';
 
     protected $description = 'Importa copia COBOL fiscal verificada, solo staging, sin generar obligaciones';
 
@@ -32,12 +35,78 @@ final class SincronizarFiscalCobolDiario extends Command
     public function handle(): int
     {
         try {
+            $operativo = $this->option('operativo');
+            $entorno = app()->environment('production') ? 'PRODUCCION' : 'DESARROLLO';
+            if ($operativo !== null && ($operativo !== $entorno || ! $this->option('aplicar')
+                || $this->option('confirmar') !== 'IMPORTACION_FISCAL')) {
+                throw new RuntimeException('Fase operativa requiere --aplicar --confirmar=IMPORTACION_FISCAL --operativo='.$entorno);
+            }
             $this->ejecutar();
-            return self::SUCCESS;
         } catch (\Throwable $ex) {
-            $this->error('SIN MODIFICAR OTRAS TABLAS. Error: '.$ex->getMessage());
+            $this->error('Falló la fase documental: '.$ex->getMessage());
             return self::FAILURE;
         }
+        if ($operativo === null) return self::SUCCESS;
+        try {
+            $this->sincronizarOperativo($entorno);
+            return self::SUCCESS;
+        } catch (\Throwable $ex) {
+            $this->error('La fase documental terminó. Falló la fase operativa (puede haber etapas ya confirmadas); reintente la misma copia: '.$ex->getMessage());
+            return self::FAILURE;
+        }
+    }
+
+    private function sincronizarOperativo(string $entorno): void
+    {
+        // Serializa esta fase entre ejecuciones del sincronizador diario.
+        $lock = DB::selectOne('SELECT CASE WHEN pg_try_advisory_lock(?) THEN 1 ELSE 0 END AS adquirido', [2146721110]);
+        if ((int) $lock->adquirido !== 1) {
+            throw new RuntimeException('Otra sincronización operativa está en curso. Reintentar.');
+        }
+        try {
+            $salida = $this->ejecutarComando('impuestos:vincular-incremental');
+            $huella = $this->extraer($salida, '/^HUELLA: ([a-f0-9]{64})$/m');
+            $cantidad = (int) $this->extraer($salida, '/^SIMULACION, nuevos elegibles: ([0-9]+)$/m');
+            if ($cantidad > 0) {
+                $this->ejecutarComando('impuestos:vincular-incremental', ['--aplicar' => true, '--huella' => $huella]);
+            }
+
+            $salida = $this->ejecutarComando('impuestos:cobol-servicios-v5');
+            $huella = $this->extraer($salida, '/^HUELLA SERVICIOS NUEVOS: ([a-f0-9]{64})$/m');
+            $cantidad = (int) $this->extraer($salida, '/^\|\s*NUEVOS_SEGUROS\s*\|\s*([0-9]+)\s*\|$/m');
+            $inconsistentes = (int) $this->extraer($salida, '/^\|\s*VINCULO_INCONSISTENTE\s*\|\s*([0-9]+)\s*\|$/m');
+            $manuales = (int) $this->extraer($salida, '/^\|\s*EXISTENTE_MANUAL_REVISAR\s*\|\s*([0-9]+)\s*\|$/m');
+            $actualizaciones = (int) $this->extraer($salida, '/^\|\s*ACTUALIZACIONES_SEGURAS\s*\|\s*([0-9]+)\s*\|$/m');
+            if ($inconsistentes > 0 || $manuales > 0) throw new RuntimeException('V5 detectó conflictos. Revisar informe.');
+            if ($cantidad > 0 || $actualizaciones > 0) {
+                $this->ejecutarComando('impuestos:cobol-servicios-v5', [
+                    '--aplicar' => true, '--confirmar' => $entorno,
+                    '--esperadas' => (string) $cantidad, '--huella' => $huella,
+                ]);
+            }
+            $this->info('SINCRONIZACION FISCAL OPERATIVA COMPLETADA. Sin generar boletas ni movimientos.');
+        } finally {
+            DB::select('SELECT pg_advisory_unlock(?)', [2146721110]);
+        }
+    }
+
+    private function ejecutarComando(string $comando, array $opciones = []): string
+    {
+        $buffer = new BufferedOutput();
+        $buffer->setDecorated(false);
+        $codigo = Artisan::call($comando, $opciones + ['--no-ansi' => true, '--no-interaction' => true], $buffer);
+        $salida = str_replace("\r\n", "\n", $buffer->fetch());
+        $this->line($salida);
+        if ($codigo !== 0) throw new RuntimeException($comando.' devolvió código '.$codigo);
+        return $salida;
+    }
+
+    private function extraer(string $salida, string $patron): string
+    {
+        if (preg_match_all($patron, $salida, $m) !== 1) {
+            throw new RuntimeException('No se pudo identificar un resultado inequívoco de la simulación.');
+        }
+        return $m[1][0];
     }
 
     private function ejecutar(): void

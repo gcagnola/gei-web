@@ -170,6 +170,19 @@ Route::get('/_internal/camaras/autorizacion', function (\Illuminate\Http\Request
 })->name('camaras.proxy-auth');
 
 Route::middleware('auth')->group(function () {
+
+    // Catálogo de denominaciones de impuestos y servicios.
+    Route::middleware('can:administrar-unificaciones')
+        ->prefix('opciones/catalogo-impuestos')
+        ->name('catalogo-impuestos.')
+        ->group(function (): void {
+            Route::get('/', [\App\Http\Controllers\CatalogoImpuestosController::class, 'index'])->name('index');
+            Route::post('/', [\App\Http\Controllers\CatalogoImpuestosController::class, 'store'])->name('store');
+            Route::put('/{codigo}', [\App\Http\Controllers\CatalogoImpuestosController::class, 'update'])
+                ->where('codigo', '[A-Z0-9]{2}')
+                ->name('update');
+        });
+
     Route::view('/', 'inicio')->name('inicio');
 
     Route::get('/camaras', [CamaraController::class, 'index'])
@@ -393,6 +406,27 @@ Route::middleware('auth')->group(function () {
             ->whereNumber('beneficiario')
             ->name('clientes.facturacion.beneficiarios.update');
     });
+
+    Route::get('/archivo/impuestos-servicios', [\App\Http\Controllers\InventarioFiscalController::class, 'index'])
+        ->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario');
+    Route::post('/archivo/impuestos-servicios/{servicio}/boletas', [\App\Http\Controllers\InmuebleImpuestosController::class, 'guardarBoletaFiscal'])
+        ->whereNumber('servicio')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.boletas.store');
+    Route::get('/archivo/impuestos-servicios/{servicio}/boletas/{boleta}/pdf', [\App\Http\Controllers\InmuebleImpuestosController::class, 'verPdfFiscal'])
+        ->whereNumber('servicio')->whereNumber('boleta')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.boletas.pdf');
+    Route::get('/archivo/impuestos-servicios/{servicio}/boletas/{boleta}/distribucion', [\App\Http\Controllers\InmuebleImpuestosController::class, 'distribucionFiscal'])
+        ->whereNumber('servicio')->whereNumber('boleta')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.distribucion');
+    Route::post('/archivo/impuestos-servicios/{servicio}/boletas/{boleta}/distribucion', [\App\Http\Controllers\InmuebleImpuestosController::class, 'confirmarDistribucionFiscal'])
+        ->whereNumber('servicio')->whereNumber('boleta')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.distribucion.store');
+    Route::post('/archivo/impuestos-servicios/{servicio}/boletas/{boleta}/pagos', [\App\Http\Controllers\InmuebleImpuestosController::class, 'registrarPagoFiscal'])
+        ->whereNumber('servicio')->whereNumber('boleta')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.pagos.store');
+    Route::post('/archivo/impuestos-servicios/{servicio}/boletas/{boleta}/pendiente', [\App\Http\Controllers\InmuebleImpuestosController::class, 'verificarPendienteFiscal'])
+        ->whereNumber('servicio')->whereNumber('boleta')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.pendiente');
+    Route::post('/archivo/impuestos-servicios/{servicio}/boletas/{boleta}/pagos/{pago}/anular', [\App\Http\Controllers\InmuebleImpuestosController::class, 'anularPagoFiscal'])
+        ->whereNumber('servicio')->whereNumber('boleta')->whereNumber('pago')->middleware('can:administrar-unificaciones')->name('inmuebles.impuestos.inventario.pagos.anular');
+    Route::get('/archivo/unificacion/impuestos', [\App\Http\Controllers\VinculacionFiscalController::class, 'index'])
+        ->middleware('can:administrar-unificaciones')->name('archivo.unificacion.impuestos.index');
+    Route::post('/archivo/unificacion/impuestos', [\App\Http\Controllers\VinculacionFiscalController::class, 'guardar'])
+        ->middleware('can:administrar-unificaciones')->name('archivo.unificacion.impuestos.guardar');
 
     // Maestro operativo de inmuebles, único punto de lectura del módulo.
     Route::get('/archivo/inmuebles-maestro', [InmuebleMaestroController::class, 'index'])

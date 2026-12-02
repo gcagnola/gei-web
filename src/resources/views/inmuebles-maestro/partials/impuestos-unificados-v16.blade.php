@@ -18,7 +18,7 @@
 @endphp
 <section class="card shadow-sm mt-3">
     <div class="card-body">
-        <h2 class="h6 mb-2">Impuestos y servicios del inmueble — listado único</h2>
+        <h2 class="h6 mb-2">Impuestos y servicios del inmueble</h2>
         <div class="d-flex flex-wrap gap-2 mb-2">
             <span class="badge text-bg-info">Por vencer: {{ $proximosFiscalV16->count() }}</span>
             <span class="badge text-bg-secondary">Vencidos, pago sin verificar: {{ $vencidosFiscalV16->count() }}</span>
@@ -27,7 +27,7 @@
         </div>
         <p class="small text-muted mb-3">
             Los vencimientos proceden de las copias COBOL. <strong>Vencido no significa impago y por vencer no significa saldo pendiente.</strong>
-            Por ahora los pagos al prestador no están conciliados; solo podrán mostrarse como «Pagados» al incorporar comprobantes o confirmación verificable.
+            Las novedades COBOL no acreditan pagos. Las boletas registradas muestran su estado operativo por separado.
             Los importes por inquilino y propietario son orientativos y no sustituyen el cálculo original de GIMB98.
         </p>
         <div class="table-responsive">
@@ -62,13 +62,13 @@
                         @endforeach
                     @endif
                     @if($vinculosSinImporteFiscalV16->isNotEmpty())
-                        <tr class="table-light"><th colspan="11">Partidas vinculadas sin importe NOVPART</th></tr>
+                        <tr class="table-light"><th colspan="11">Partidas vinculadas sin importe informado</th></tr>
                         @foreach($vinculosSinImporteFiscalV16 as $v)
                             <tr>
-                                <td><strong>{{ ['II' => 'Inmobiliario', 'SS' => 'Aguas Santafesinas', 'TM' => 'Tasa municipal'][$v->tipo] ?? $v->tipo }}</strong><br>
+                                <td><strong>{{ app(\App\Services\CatalogoImpuestosService::class)->nombre($v->tipo) }}</strong><br>
                                     <span class="small text-muted">Partida: {{ $v->partida }}</span></td>
                                 <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
-                                <td><span class="badge text-bg-secondary">Partida corroborada</span><br><span class="small text-muted">Sin importe ni vencimiento publicado.</span></td>
+                                <td><span class="badge text-bg-secondary">Partida corroborada</span><br><span class="small text-muted">Sin evidencia de importe ni vencimiento en este listado. Consultar antecedentes originales.</span></td>
                             </tr>
                         @endforeach
                     @endif
@@ -81,7 +81,7 @@
                                 <td>{{ $b->cuota }}</td><td>$ {{ number_format((float) $b->importe, 2, ',', '.') }}</td>
                                 <td>{{ $b->vencimiento ? \Illuminate\Support\Carbon::parse($b->vencimiento)->format('d/m/Y') : '—' }}</td>
                                 <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
-                                <td><span class="badge text-bg-secondary">Documento manual; pago no verificado</span>
+                                <td><span class="badge text-bg-secondary">Documento registrado · {{ ['NO_VERIFICADO'=>'Sin verificar','PENDIENTE'=>'Pendiente confirmado','PAGO_PARCIAL'=>'Pago parcial registrado','PAGADO'=>'Pagado'][$b->estado_prestador] ?? $b->estado_prestador }}</span>
                                     @if($b->ruta_pdf)
                                         <br><a target="_blank" rel="noopener noreferrer" href="{{ route('inmuebles.impuestos.pdf', ['inmueble' => $detalle->id, 'boleta' => $b->id, 'sede' => $sede]) }}">Ver boleta PDF</a>
                                     @endif
@@ -89,11 +89,9 @@
                             </tr>
                         @endforeach
                     @endif
-                    <tr class="table-success"><th colspan="11">Pagados — agrupación mensual pendiente de integrar comprobantes de pago</th></tr>
-                    <tr><td colspan="11" class="small text-muted">Todavía no hay pagos al prestador confirmados en este módulo. No se clasifican como pagados por su fecha de vencimiento, ni por estar incluidos en un PDF de impuestos garantizados.</td></tr>
                 </tbody>
             </table>
         </div>
-        <p class="small text-muted mb-0">Detalles históricos de MAEPART/IMPACAR y sus copias siguen conservados en PostgreSQL; no se repiten aquí. El PDF de «impuestos garantizados» pertenece al circuito mensual de liquidación del propietario, no acredita el pago de esta boleta.</p>
+        <p class="small text-muted mb-0">Los antecedentes originales de MAEPART, IMPACAR y NOVPART se conservan por separado. El PDF de «impuestos garantizados» pertenece al circuito mensual de liquidación del propietario, no acredita el pago de esta boleta.</p>
     </div>
 </section>

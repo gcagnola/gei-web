@@ -47,7 +47,7 @@
                         $monto = (float) $e->importe_nominal;
                         $refInq = $pct === null ? null : round($monto * $pct / 100, 2);
                         $refProp = $refInq === null ? null : round($monto - $refInq, 2);
-                        $tipoVisible = ['II' => 'Inmobiliario', 'SS' => 'Aguas Santafesinas', 'TM' => 'Tasa municipal'][$e->tipo] ?? $e->tipo;
+                        $tipoVisible = app(\App\Services\CatalogoImpuestosService::class)->nombre($e->tipo);
                         $cuentaInq = \App\Services\ImpuestosCobolEvidenciasPeriodoV7::formatearCuenta($coincide ? $e->cuenta_inquilino_contrato : null);
                         $cuentaProp = \App\Services\ImpuestosCobolEvidenciasPeriodoV7::formatearCuenta($e->cuenta_propietario_foto);
                         $origen = \App\Services\ImpuestosCobolEvidenciasPeriodoV7::descripcionCopia($e->fotografia);

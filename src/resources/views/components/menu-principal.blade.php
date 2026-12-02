@@ -6,6 +6,9 @@
     $puedeInmuebles = $puedeModulo('ARCHIVO_INMUEBLES');
     $puedeClientes = $puedeModulo('ARCHIVO_CLIENTES');
     $puedeUnificar = auth()->user()?->can('administrar-unificaciones') ?? false;
+    $puedeInventarioFiscal = $puedeInmuebles && $puedeClientes && $puedeUnificar
+        && (bool) auth()->user()?->activo
+        && count(array_intersect(['SF','ST'], array_map('strtoupper', auth()->user()?->codigosSucursales() ?? []))) === 2;
     $puedeImpresionesCobol = $puedeModulo('ARCHIVO_IMPRESIONES_COBOL');
     $puedeLiquidacionesPropietarios = $puedeModulo('PROPIETARIOS_LIQUIDACIONES');
     $puedeContabilidad = $puedeModulo('CONTABILIDAD');
@@ -34,7 +37,8 @@
         || request()->routeIs('perfiles.*')
         || request()->routeIs('permisos.*')
         || request()->routeIs('parametros.sedes.*')
-        || request()->routeIs('seteos.*');
+        || request()->routeIs('seteos.*')
+        || request()->routeIs('catalogo-impuestos.*');
 @endphp
 
 <ul class="gei-menu">
@@ -73,20 +77,6 @@
                 </summary>
 
                 <ul class="gei-submenu">
-                    @if ($puedeImportar)
-                        <li>
-                            <a href="{{ route('archivo.importar') }}" class="gei-menu__link {{ request()->routeIs('archivo.importar*') ? 'is-active' : '' }}">
-                                <span class="gei-menu__label">Importar</span>
-                            </a>
-                        </li>
-                    @endif
-                    @if ($puedeInmuebles)
-                        <li>
-                            <a href="{{ route('inmuebles.maestro.index') }}" class="gei-menu__link {{ request()->routeIs('inmuebles.*') ? 'is-active' : '' }}">
-                                <span class="gei-menu__label">Inmuebles</span>
-                            </a>
-                        </li>
-                    @endif
                     @if ($puedeClientes)
                         <li>
                             <a href="{{ route('clientes-maestro.index') }}" class="gei-menu__link {{ request()->routeIs('clientes-maestro.*') ? 'is-active' : '' }}">
@@ -94,11 +84,17 @@
                             </a>
                         </li>
                     @endif
-                    @if ($puedeUnificar)
+                    @if ($puedeInmuebles)
                         <li>
-                            <a href="{{ route('archivo.unificacion.clientes.index', ['vista' => 'activos_revision']) }}"
-                               class="gei-menu__link {{ request()->routeIs('archivo.unificacion.*') ? 'is-active' : '' }}">
-                                <span class="gei-menu__label">Unificación</span>
+                            <a href="{{ route('inmuebles.maestro.index') }}" class="gei-menu__link {{ (request()->routeIs('inmuebles.*') && !request()->routeIs('inmuebles.impuestos.inventario')) ? 'is-active' : '' }}">
+                                <span class="gei-menu__label">Inmuebles</span>
+                            </a>
+                        </li>
+                    @endif
+                    @if ($puedeInventarioFiscal)
+                        <li>
+                            <a href="{{ route('inmuebles.impuestos.inventario') }}" class="gei-menu__link {{ request()->routeIs('inmuebles.impuestos.inventario') ? 'is-active' : '' }}">
+                                <span class="gei-menu__label">Impuestos y servicios</span>
                             </a>
                         </li>
                     @endif
@@ -115,6 +111,33 @@
                                 <span class="gei-menu__label">Impresiones COBOL</span>
                             </a>
                         </li>
+                    @endif
+                    @if ($puedeImportar)
+                        <li>
+                            <a href="{{ route('archivo.importar') }}" class="gei-menu__link {{ request()->routeIs('archivo.importar*') ? 'is-active' : '' }}">
+                                <span class="gei-menu__label">Importar</span>
+                            </a>
+                        </li>
+                    @endif
+                    @if ($puedeUnificar)
+                        <li class="border-top mt-1 pt-1"><span class="small text-muted px-3">Unificación</span></li>
+                        <li>
+                            <a href="{{ route('archivo.unificacion.clientes.index', ['vista' => 'activos_revision']) }}" class="gei-menu__link {{ request()->routeIs('archivo.unificacion.clientes.*') ? 'is-active' : '' }}">
+                                <span class="gei-menu__label">Unificar clientes</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('archivo.unificacion.index') }}" class="gei-menu__link {{ request()->routeIs('archivo.unificacion.index','archivo.unificacion.inmuebles.*') ? 'is-active' : '' }}">
+                                <span class="gei-menu__label">Unificar inmuebles</span>
+                            </a>
+                        </li>
+                        @if ($puedeInventarioFiscal)
+                            <li>
+                                <a href="{{ route('archivo.unificacion.impuestos.index') }}" class="gei-menu__link {{ request()->routeIs('archivo.unificacion.impuestos.*') ? 'is-active' : '' }}">
+                                    <span class="gei-menu__label">Vinculación fiscal de inmuebles</span>
+                                </a>
+                            </li>
+                        @endif
                     @endif
                 </ul>
             </details>
@@ -191,6 +214,9 @@
                                 <span class="gei-menu__label">Sedes</span>
                             </a>
                         </li>
+                    @endif
+                    @if ($puedeSeteos && $puedeUnificar && auth()->user()?->activo && count(array_intersect(['SF','ST'], array_map('strtoupper', auth()->user()?->codigosSucursales() ?? []))) === 2)
+                        <li><a href="{{ route('catalogo-impuestos.index') }}" class="gei-menu__link {{ request()->routeIs('catalogo-impuestos.*') ? 'is-active' : '' }}"><span class="gei-menu__label">Catálogo de impuestos y servicios</span></a></li>
                     @endif
                     @if ($puedeSeteos)
                         <li>

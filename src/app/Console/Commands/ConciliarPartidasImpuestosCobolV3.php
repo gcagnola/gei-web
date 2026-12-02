@@ -256,11 +256,6 @@ final class ConciliarPartidasImpuestosCobolV3 extends Command
 
     private static function dir(string $texto): string
     {
-        // No utilizar coincidencias difusas: "PISO 2" y "P.2" se equiparan,
-        // pero no se ignoran numeracion, piso, unidad ni indicaciones internas.
-        $s = strtoupper(Str::ascii(trim($texto)));
-        $s = preg_replace('/\bPISO\b/u', 'P', $s) ?? $s;
-        $s = preg_replace('/\bDEPTO\b|\bDEPARTAMENTO\b/u', 'DTO', $s) ?? $s;
-        return preg_replace('/[^A-Z0-9]/', '', $s) ?? '';
+        return \App\Services\NormalizadorDomicilioFiscal::normalizar($texto);
     }
 }

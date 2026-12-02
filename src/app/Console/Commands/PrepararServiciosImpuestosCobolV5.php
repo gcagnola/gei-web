@@ -4,201 +4,112 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 use Throwable;
 
-/** Vincula una clave fiscal ya corroborada a un servicio operativo, SIN crear boletas ni debitos. */
+/** Registro fiscal por clave COBOL, independiente del vínculo físico. */
 final class PrepararServiciosImpuestosCobolV5 extends Command
 {
     protected $signature = 'impuestos:cobol-servicios-v5
-        {--aplicar : Crea únicamente servicios fiscales inequívocos}
-        {--confirmar= : Confirmación explícita: DESARROLLO o PRODUCCION}
-        {--esperadas= : Cantidad exacta de servicios nuevos mostrada en la simulación}
-        {--huella= : SHA-256 obligatorio para publicar en Produccion}';
+        {--aplicar : Publica el plan fiscal}
+        {--confirmar= : DESARROLLO o PRODUCCION}
+        {--esperadas= : Cantidad exacta de servicios nuevos}
+        {--huella= : SHA-256 del plan completo}';
 
-    protected $description = 'Incorpora cuentas fiscales COBOL corroboradas como suministros de inmuebles (simula por defecto)';
+    protected $description = 'Sincroniza identidades fiscales COBOL sin generar boletas ni movimientos';
 
-    /** Solo homologaciones verificadas con el diccionario COBOL. Nunca inferir AL/CL/CR. */
-    private const PRESTADOR_POR_TIPO = [
-        'II' => 'API',
-        'SS' => 'ASSA',
-        'TM' => 'MUNICIPAL',
-    ];
+    private const PRESTADOR_POR_TIPO = ['II'=>'API', 'SS'=>'ASSA', 'TM'=>'MUNICIPAL'];
+    private const FUENTES = ['impuestos_cobol_partidas','impuestos_cobol_distribuciones','impuestos_cobol_novedades'];
+
+    private static function clave(object $r): string
+    {
+        return json_encode([trim($r->tipo), $r->partida, trim((string)$r->sucursal_cobol)], JSON_THROW_ON_ERROR);
+    }
 
     public function handle(): int
     {
-        $aplicar = (bool) $this->option('aplicar');
-        $produccion = app()->environment('production');
-
-        $confirmacion = $produccion ? 'PRODUCCION' : 'DESARROLLO';
-
-        if ($aplicar && (string) $this->option('confirmar') !== $confirmacion) {
-            $this->error('Confirmacion incorrecta para el entorno.');
-            return self::FAILURE;
-        }
-        foreach (['impuestos_cobol_vinculos', 'prestadores_servicios', 'inmuebles_servicios', 'servicios_boletas'] as $t) {
-            if (! Schema::hasTable($t)) {
-                $this->error('FALTA tabla: '.$t);
-                return self::FAILURE;
-            }
-        }
-        if (! Schema::hasColumn('inmuebles_servicios', 'impuesto_cobol_vinculo_id')) {
-            $this->error('FALTA columna impuesto_cobol_vinculo_id: ejecutá la migración V5.');
-            return self::FAILURE;
-        }
-
-        $prestadores = DB::table('prestadores_servicios')->pluck('id','codigo')->all();
-        foreach (self::PRESTADOR_POR_TIPO as $codigo) {
-            if (! isset($prestadores[$codigo])) {
-                $this->error('FALTA prestador '.$codigo.' en prestadores_servicios.');
-                return self::FAILURE;
-            }
-        }
-
-        $nuevos = [];
-        $conteos = ['CORROBORADAS' => 0, 'NUEVOS_SEGUROS' => 0,
-            'YA_VINCULADOS' => 0, 'EXISTENTE_MANUAL_REVISAR' => 0,
-            'IDENTIFICADOR_OTRO_INMUEBLE_REVISAR' => 0, 'VINCULO_INCONSISTENTE' => 0,
-            'TIPO_SIN_HOMOLOGACION' => 0, 'IDENTIFICADOR_VACIO' => 0,
-            'CLAVE_COMPARTIDA_ENTRE_VINCULOS_REVISAR' => 0];
-        $ejemplos = [];
-
-        // Precalculo completo antes de escribir. Detecta colisiones entre claves
-        // COBOL corroboradas, incluso si todavia no existe ninguna cuenta operativa.
-        $partidas = DB::table('impuestos_cobol_vinculos')
-            ->where('estado','CORROBORADO')
-            ->orderBy('id')
-            ->select('id','tipo','partida','sucursal_cobol','inmueble_id')
-            ->get();
-        $conteosPorIdentificador = [];
-        foreach ($partidas as $v) {
-            $codigo = self::PRESTADOR_POR_TIPO[strtoupper(trim((string)$v->tipo))] ?? null;
-            $cuenta = trim((string)$v->partida);
-            if ($codigo !== null && $cuenta !== '') {
-                $idCuenta = $codigo.'|'.$cuenta;
-                $conteosPorIdentificador[$idCuenta] = ($conteosPorIdentificador[$idCuenta] ?? 0) + 1;
-            }
-        }
-        foreach ($partidas as $v) {
-            $conteos['CORROBORADAS']++;
-            $tipo = strtoupper(trim((string)$v->tipo));
-            $cuenta = trim((string)$v->partida);
-            $clave = implode('|', [$tipo,$cuenta,trim((string)$v->sucursal_cobol)]);
-            $idInmueble = (int)$v->inmueble_id;
-            $prestadorCodigo = self::PRESTADOR_POR_TIPO[$tipo] ?? null;
-            if ($prestadorCodigo === null) {
-                $estado = 'TIPO_SIN_HOMOLOGACION';
-            } elseif ($cuenta === '') {
-                $estado = 'IDENTIFICADOR_VACIO';
-            } elseif (($conteosPorIdentificador[$prestadorCodigo.'|'.$cuenta] ?? 0) > 1) {
-                // No crear una cuenta única para varias claves fiscales ni
-                // inferir que dos sucursales comparten el mismo suministro.
-                $estado = 'CLAVE_COMPARTIDA_ENTRE_VINCULOS_REVISAR';
-            } else {
-                $idPrestador = (int)$prestadores[$prestadorCodigo];
-                $vinculado = DB::table('inmuebles_servicios')
-                    ->where('impuesto_cobol_vinculo_id',$v->id)->first();
-                $coincidentes = DB::table('inmuebles_servicios')
-                    ->where('prestador_id',$idPrestador)
-                    ->where('identificador_externo',$cuenta)->get();
-                if ($vinculado !== null) {
-                    $estado = (int)$vinculado->inmueble_id === $idInmueble
-                        && (int)$vinculado->prestador_id === $idPrestador
-                        && (string)$vinculado->identificador_externo === $cuenta
-                        ? 'YA_VINCULADOS' : 'VINCULO_INCONSISTENTE';
-                } elseif ($coincidentes->contains(fn($s) => (int)$s->inmueble_id !== $idInmueble)) {
-                    // Puede ser cuenta realmente compartida: requiere decisión humana.
-                    $estado = 'IDENTIFICADOR_OTRO_INMUEBLE_REVISAR';
-                } elseif ($coincidentes->isNotEmpty()) {
-                    // No pisar una cuenta manual previa sin verificación.
-                    $estado = 'EXISTENTE_MANUAL_REVISAR';
-                } else {
-                    $estado = 'NUEVOS_SEGUROS';
-                    $nuevos[] = [
-                        'inmueble_id' => $idInmueble,
-                        'prestador_id' => $idPrestador,
-                        'identificador_externo' => $cuenta,
-                        'impuesto_cobol_vinculo_id' => (int)$v->id,
-                        'origen' => 'COBOL_V5',
-                        'activo' => true,
-                        'observaciones' => 'Clave fiscal COBOL corroborada: '.$clave
-                            .'. Sin verificar pago ni vigencia contractual.',
-                        'creado_por_usuario_id' => null,
-                        'vigencia_desde' => null,
-                        'vigencia_hasta' => null,
-                    ];
-                }
-            }
-            $conteos[$estado]++;
-            if (count($ejemplos[$estado] ?? []) < 4) {
-                $ejemplos[$estado][] = [$clave, $idInmueble];
-            }
-        }
-
-        // Huella deterministica de los servicios nuevos propuestos.
-        $firmas = array_map(
-            static fn(array $fila): string => json_encode([
-                $fila['impuesto_cobol_vinculo_id'],
-                $fila['inmueble_id'],
-                $fila['prestador_id'],
-                $fila['identificador_externo'],
-            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
-            $nuevos
-        );
-
-        sort($firmas, SORT_STRING);
-        $huella = hash('sha256', implode("\n", $firmas));
-
-        $this->line('GEI COBOL V5: sincronizacion segura de identificadores fiscales');
-        $this->table(['Resultado','Cantidad'], array_map(
-            fn($k,$v)=>[$k,$v],array_keys($conteos),array_values($conteos)
-        ));
-        foreach ($ejemplos as $estado => $muestras) {
-            if (! in_array($estado,['NUEVOS_SEGUROS','EXISTENTE_MANUAL_REVISAR',
-                'IDENTIFICADOR_OTRO_INMUEBLE_REVISAR','CLAVE_COMPARTIDA_ENTRE_VINCULOS_REVISAR','VINCULO_INCONSISTENTE'],true)) continue;
-            $this->line($estado.' (muestras): '.implode(' | ',array_map(
-                fn($r)=>$r[0].' -> inmueble #'.$r[1], $muestras
-            )));
-        }
-        $this->line('HUELLA SERVICIOS NUEVOS: '.$huella);
-
-        if (! $aplicar) {
-            $this->info('SIMULACIÓN: No se escribieron datos. No se crean boletas ni movimientos.');
-            return self::SUCCESS;
-        }
-        $esperadas = $this->option('esperadas');
-        if ($esperadas === null || ! ctype_digit((string)$esperadas)
-            || (int)$esperadas !== $conteos['NUEVOS_SEGUROS']) {
-            $this->error('Cantidad esperada distinta. Indicá --esperadas='.$conteos['NUEVOS_SEGUROS']
-                .' solo después de revisar la simulación.');
-            return self::FAILURE;
-        }
-        if ($aplicar && $produccion &&
-            ! hash_equals($huella, (string) ($this->option('huella') ?? ''))) {
-            $this->error('Huella incorrecta o ausente. Publicacion bloqueada.');
-            return self::FAILURE;
-        }
-
-        if ($conteos['VINCULO_INCONSISTENTE'] > 0) {
-            $this->error('Hay vínculos inconsistente(s); no se aplica ningún cambio.');
-            return self::FAILURE;
-        }
         try {
-            // Una única transacción. Las FK y UNIQUE de la BD hacen fallar toda la operación ante carreras.
-            DB::transaction(function() use($nuevos): void {
-                $ahora = now();
-                foreach ($nuevos as $row) {
-                    DB::table('inmuebles_servicios')->insert([
-                        ...$row, 'created_at'=>$ahora,'updated_at'=>$ahora,
-                    ]);
-                }
+            return DB::transaction(function (): int {
+                DB::statement("SET LOCAL lock_timeout = '5s'");
+                // Same lock for simulation/application: consistent inputs and no concurrent service writes.
+                DB::statement('LOCK TABLE impuestos_cobol_partidas, impuestos_cobol_distribuciones, impuestos_cobol_novedades, impuestos_cobol_vinculos, inmuebles_servicios, prestadores_servicios IN SHARE ROW EXCLUSIVE MODE');
+                return $this->ejecutar();
             }, 1);
         } catch (Throwable $e) {
-            $this->error('No se aplicó el lote: '.$e->getMessage());
+            $this->error('Sincronización fiscal cancelada: '.$e->getMessage());
             return self::FAILURE;
         }
-        $this->info('OK: '.$conteos['NUEVOS_SEGUROS'].' cuentas fiscales vinculadas.');
-        $this->warn('NO se importaron boletas, deudas, porcentajes, pagos ni movimientos contables.');
+    }
+
+    private function ejecutar(): int
+    {
+        $aplicar = (bool)$this->option('aplicar');
+        $entorno = app()->environment('production') ? 'PRODUCCION' : 'DESARROLLO';
+        if ($aplicar && $this->option('confirmar') !== $entorno) throw new RuntimeException('Confirmación incorrecta para el entorno.');
+        $prestadores = DB::table('prestadores_servicios')->pluck('id','codigo');
+        foreach (self::PRESTADOR_POR_TIPO as $codigo) {
+            if (!$prestadores->has($codigo)) throw new RuntimeException('Falta prestador '.$codigo);
+        }
+        $base = DB::table(self::FUENTES[0])->select('tipo','partida','sucursal_cobol');
+        foreach (array_slice(self::FUENTES,1) as $tabla) {
+            $base->union(DB::table($tabla)->select('tipo','partida','sucursal_cobol'));
+        }
+        $claves = DB::query()->fromSub($base,'k')->orderBy('tipo')->orderBy('partida')->orderBy('sucursal_cobol')->get();
+        $vinculos = DB::table('impuestos_cobol_vinculos')->where('estado','CORROBORADO')->get()->keyBy(self::clave(...));
+        $servicios = DB::table('inmuebles_servicios')->orderBy('id')->get();
+        $fiscales = $servicios->whereNotNull('tipo_cobol')->keyBy(fn($s) => self::clave((object)['tipo'=>$s->tipo_cobol,'partida'=>$s->partida_cobol,'sucursal_cobol'=>$s->sucursal_cobol]));
+        $ocupados = []; $manuales = [];
+        $identidadPrestador = static fn($p,$partida) => json_encode([(int)$p,$partida], JSON_THROW_ON_ERROR);
+        $identidadFisica = static fn($i,$p,$partida) => json_encode([(int)$i,(int)$p,$partida], JSON_THROW_ON_ERROR);
+        foreach ($servicios as $s) {
+            if ($s->prestador_id !== null && $s->inmueble_id !== null) $ocupados[$identidadFisica($s->inmueble_id,$s->prestador_id,$s->identificador_externo)] = $s->id;
+            if ($s->tipo_cobol === null && $s->prestador_id !== null) $manuales[$identidadPrestador($s->prestador_id,$s->identificador_externo)] = true;
+        }
+        $nuevos = []; $actualizaciones = []; $problemas = [];
+        $conteos = ['CLAVES_FISCALES'=>count($claves),'CORROBORADAS'=>0,'NUEVOS_SEGUROS'=>0,'ACTUALIZACIONES_SEGURAS'=>0,'YA_REGISTRADOS'=>0,'SIN_PRESTADOR_HOMOLOGADO'=>0,'SIN_VINCULO_FISICO'=>0,'VINCULO_INCONSISTENTE'=>0,'EXISTENTE_MANUAL_REVISAR'=>0];
+        foreach ($claves as $r) {
+            $tipo = trim($r->tipo); $partida = $r->partida; $sede = trim((string)$r->sucursal_cobol);
+            if ($tipo === '' || trim($partida) === '' || $sede === '') throw new RuntimeException('Clave fiscal vacía.');
+            $key = self::clave($r); $s = $fiscales->get($key); $v = $vinculos->get($key);
+            if ($v) $conteos['CORROBORADAS']++; else $conteos['SIN_VINCULO_FISICO']++;
+            $p = $prestadores->get(self::PRESTADOR_POR_TIPO[$tipo] ?? '');
+            if ($p === null) $conteos['SIN_PRESTADOR_HOMOLOGADO']++;
+            // Existing provider/physical decisions are never overwritten.
+            if ($s && (($s->impuesto_cobol_vinculo_id !== null && (!$v || (int)$s->impuesto_cobol_vinculo_id !== (int)$v->id || (int)$s->inmueble_id !== (int)$v->inmueble_id)) || ($s->inmueble_id !== null && $s->impuesto_cobol_vinculo_id === null))) {
+                $conteos['VINCULO_INCONSISTENTE']++; $problemas[]=$key; continue;
+            }
+            if (!$s && $p !== null && isset($manuales[$identidadPrestador($p,$partida)])) {
+                $conteos['EXISTENTE_MANUAL_REVISAR']++; $problemas[]=$key; continue;
+            }
+            $destino = $v ? (int)$v->inmueble_id : null;
+            $prestador = $s ? $s->prestador_id : $p;
+            if ($destino !== null && $prestador !== null) {
+                $f = $identidadFisica($destino,$prestador,$partida);
+                if (isset($ocupados[$f]) && (!$s || (string)$ocupados[$f] !== (string)$s->id)) {
+                    $conteos['VINCULO_INCONSISTENTE']++; $problemas[]=$key; continue;
+                }
+                $ocupados[$f] = $s?->id ?? 'nuevo:'.$key;
+            }
+            if ($s) {
+                if ($v && $s->impuesto_cobol_vinculo_id === null) {
+                    $actualizaciones[]=['id'=>(int)$s->id,'inmueble_id'=>$destino,'impuesto_cobol_vinculo_id'=>(int)$v->id];
+                } else $conteos['YA_REGISTRADOS']++;
+                continue;
+            }
+            $nuevos[]=['tipo_cobol'=>$tipo,'partida_cobol'=>$partida,'sucursal_cobol'=>$sede,'identificador_externo'=>$partida,'inmueble_id'=>$destino,'prestador_id'=>$p === null ? null : (int)$p,'impuesto_cobol_vinculo_id'=>$v ? (int)$v->id : null,'origen'=>'COBOL_FISCAL','activo'=>true,'observaciones'=>'Identidad fiscal documental. No acredita vigencia contractual, deuda ni pago.'];
+        }
+        $conteos['NUEVOS_SEGUROS']=count($nuevos); $conteos['ACTUALIZACIONES_SEGURAS']=count($actualizaciones);
+        $huella = hash('sha256',json_encode([$nuevos,$actualizaciones], JSON_THROW_ON_ERROR));
+        $this->table(['Resultado','Cantidad'],array_map(fn($k,$v)=>[$k,$v],array_keys($conteos),array_values($conteos)));
+        if ($problemas) $this->warn('Conflictos: '.implode(' | ',array_slice($problemas,0,20)));
+        $this->line('HUELLA SERVICIOS NUEVOS: '.$huella);
+        if (!$aplicar) { $this->info('SIMULACIÓN: sin escrituras.'); return self::SUCCESS; }
+        if ($problemas) throw new RuntimeException('Conflictos detectados. No se aplicó el plan.');
+        if (!ctype_digit((string)$this->option('esperadas')) || (int)$this->option('esperadas') !== count($nuevos) || !hash_equals($huella,(string)$this->option('huella'))) throw new RuntimeException('Cantidad o huella distinta. Repetir simulación.');
+        $ahora=now();
+        foreach (array_chunk($nuevos,300) as $chunk) DB::table('inmuebles_servicios')->insert(array_map(fn($r)=>$r+['created_at'=>$ahora,'updated_at'=>$ahora],$chunk));
+        foreach ($actualizaciones as $r) DB::table('inmuebles_servicios')->where('id',$r['id'])->update(['inmueble_id'=>$r['inmueble_id'],'impuesto_cobol_vinculo_id'=>$r['impuesto_cobol_vinculo_id'],'updated_at'=>$ahora]);
+        $this->info('OK: '.count($nuevos).' nuevos; '.count($actualizaciones).' asociaciones físicas completadas. Sin boletas ni movimientos.');
         return self::SUCCESS;
     }
 }

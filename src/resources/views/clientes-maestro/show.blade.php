@@ -380,7 +380,6 @@
             </div>
         </div>
     @elseif($tab === 'inmuebles')
-        @include('clientes-maestro.partials.impuestos-periodos-v7')
         @php
             $inmuebles = $vinculosOperativos['inmuebles'];
             // GEI_FICHA_CONTRATO_AMBOS_ROLES_20261030
@@ -411,7 +410,7 @@
                         <tr><td>{{ $inmueble->domicilio }}</td><td>{{ $inmueble->cuentas->map($formatearCuentaCobol)->implode(' · ') }}</td>
                             <td><span class="badge text-bg-success">Activo</span></td></tr>
                     @empty
-                        <tr><td colspan="3" class="text-muted py-3">No tiene inmuebles activos asociados a sus cuentas de propietario visibles.</td></tr>
+                        <tr><td colspan="3" class="text-muted py-3">No tiene inmuebles activos en el maestro asociados a estas cuentas. Puede tener partidas fiscales administradas por cuenta COBOL.</td></tr>
                     @endforelse
                 </tbody>
             </table></div>
@@ -426,27 +425,6 @@
                     </table></div>
                 </details></div>
             @endif
-        </section>
-@endif {{-- GEI_FICHA_DATOS_INMUEBLES_20261106 --}}
-
-
-
-{{-- GEI_FICHA_DATOS_INMUEBLES_20261106: ocultar seccion de propietario en ficha inquilina --}}
-@if($cuentas->contains('rol', 'PROPIETARIO') && ($filtroRol ?? 'TODOS') !== 'INQUILINO')
-<section class="card border-0 shadow-sm mb-3">
-            <div class="card-header bg-white fw-semibold">Reparto de cobro vigente</div>
-            <div class="card-body pb-1 small text-muted">Beneficiarios y porcentajes de la última liquidación procesada. Este reparto no implica titularidad del inmueble.</div>
-            <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
-                <thead class="table-light"><tr><th>Cuenta</th><th>Beneficiario</th><th class="text-end">Porcentaje</th><th>Último período</th></tr></thead>
-                <tbody>@forelse($repartos as $reparto)
-                    <tr><td>{{ $formatearCuentaCobol($reparto->cuenta_impresa ?: $reparto->cuenta) }}</td>
-                        <td>{{ $reparto->beneficiario }}</td>
-                        <td class="text-end">{{ number_format((float)$reparto->porcentaje, 3, ',', '.') }} %</td>
-                        <td>{{ substr((string)$reparto->ultimo_periodo, 4, 2) }}/{{ substr((string)$reparto->ultimo_periodo, 0, 4) }}</td></tr>
-                @empty
-                    <tr><td colspan="4" class="text-muted py-3">No hay reparto vigente sincronizado para las cuentas de propietario visibles.</td></tr>
-                @endforelse</tbody>
-            </table></div>
         </section>
 @endif {{-- GEI_FICHA_DATOS_INMUEBLES_20261106 --}}
 
@@ -488,13 +466,34 @@
 @endif {{-- GEI_FICHA_DATOS_INMUEBLES_20261106 --}}
 
 
+{{-- GEI_FICHA_DATOS_INMUEBLES_20261106: ocultar seccion de propietario en ficha inquilina --}}
+@if($cuentas->contains('rol', 'PROPIETARIO') && ($filtroRol ?? 'TODOS') !== 'INQUILINO')
+<section class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white fw-semibold">Reparto de cobro vigente</div>
+            <div class="card-body pb-1 small text-muted">Beneficiarios y porcentajes de la última liquidación procesada. Este reparto no implica titularidad del inmueble.</div>
+            <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light"><tr><th>Cuenta</th><th>Beneficiario</th><th class="text-end">Porcentaje</th><th>Último período</th></tr></thead>
+                <tbody>@forelse($repartos as $reparto)
+                    <tr><td>{{ $formatearCuentaCobol($reparto->cuenta_impresa ?: $reparto->cuenta) }}</td>
+                        <td>{{ $reparto->beneficiario }}</td>
+                        <td class="text-end">{{ number_format((float)$reparto->porcentaje, 3, ',', '.') }} %</td>
+                        <td>{{ substr((string)$reparto->ultimo_periodo, 4, 2) }}/{{ substr((string)$reparto->ultimo_periodo, 0, 4) }}</td></tr>
+                @empty
+                    <tr><td colspan="4" class="text-muted py-3">No hay reparto vigente sincronizado para las cuentas de propietario visibles.</td></tr>
+                @endforelse</tbody>
+            </table></div>
+        </section>
+@endif {{-- GEI_FICHA_DATOS_INMUEBLES_20261106 --}}
+
+
+
                 {{-- GEI_INMUEBLES_CONTRATOS_V12_20261109 --}}
-        @if($cuentas->contains('rol', 'INQUILINO'))
+        @if($cuentas->contains('rol', 'INQUILINO') && ($filtroRol ?? 'TODOS') !== 'PROPIETARIO')
             @include('clientes-maestro.partials.inmuebles-alquilados')
         @endif
 
         {{-- GEI_GARANTES_FICHA_20261108 --}}
-        @if($cuentas->contains('rol', 'INQUILINO'))
+        @if($cuentas->contains('rol', 'INQUILINO') && ($filtroRol ?? 'TODOS') !== 'PROPIETARIO')
         @php
             $garantesFicha = $operativo->garantesFicha ?? collect();
         @endphp
@@ -568,6 +567,11 @@
                 </table>
             </div>
         </section>
+        @endif
+
+        @if(($cuentas->contains('rol', 'PROPIETARIO') && ($filtroRol ?? 'TODOS') !== 'INQUILINO')
+            || ($cuentas->contains('rol', 'INQUILINO') && ($filtroRol ?? 'TODOS') !== 'PROPIETARIO'))
+            @include('clientes-maestro.partials.impuestos-cobol')
         @endif
 
     @else

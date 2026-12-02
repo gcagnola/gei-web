@@ -21,7 +21,16 @@ final class UnificacionInmueblesService
         'CUENTA_PROPIETARIO_MULTIPLE_RELACION_INCOMPLETA',
     ];
 
+    private const RELACIONES_ADICIONALES = [
+        'contratos_expedientes',
+        'garantes_registros',
+        'impuestos_cobol_evidencias_periodo',
+        'impuestos_cobol_vinculos',
+        'inmuebles_servicios',
+    ];
+
     private const FKS_ESPERADAS = [
+        ...self::RELACIONES_ADICIONALES,
         'contratos_inmuebles',
         'inmuebles', // id_inmueble_canonico
         'inmuebles_conflictos',
@@ -1025,7 +1034,7 @@ final class UnificacionInmueblesService
 
                 // Bloqueamos las relaciones susceptibles de cambiar para que la previsualización
                 // calculada dentro de la transacción sea la que efectivamente se ejecuta.
-                foreach (['inmuebles_origenes', 'inmuebles_propietarios', 'inmuebles_partidas', 'contratos_inmuebles', 'inmuebles_conflictos', 'inmuebles_resoluciones_origen'] as $tabla) {
+                foreach (['inmuebles_origenes', 'inmuebles_propietarios', 'inmuebles_partidas', 'contratos_inmuebles', 'inmuebles_conflictos', 'inmuebles_resoluciones_origen', ...self::RELACIONES_ADICIONALES] as $tabla) {
                     DB::table($tabla)
                         ->whereIn('inmueble_id', [$principalId, $secundarioId])
                         ->lockForUpdate()
@@ -1093,7 +1102,7 @@ final class UnificacionInmueblesService
                     ]);
                 }
 
-                foreach (['inmuebles_origenes', 'inmuebles_propietarios', 'inmuebles_partidas', 'contratos_inmuebles', 'inmuebles_conflictos', 'inmuebles_resoluciones_origen'] as $tabla) {
+                foreach (['inmuebles_origenes', 'inmuebles_propietarios', 'inmuebles_partidas', 'contratos_inmuebles', 'inmuebles_conflictos', 'inmuebles_resoluciones_origen', ...self::RELACIONES_ADICIONALES] as $tabla) {
                     $clavePrimaria = $this->clavePrimariaTabla($tabla);
                     $filas = DB::table($tabla)
                         ->where('inmueble_id', $secundarioId)
@@ -1102,13 +1111,15 @@ final class UnificacionInmueblesService
 
                     foreach ($filas as $fila) {
                         $idFila = (int) $fila->{$clavePrimaria};
+                        if ($tabla === 'garantes_registros' && (string) $idFila !== (string) $fila->{$clavePrimaria}) {
+                            throw new DomainException('Clave nroreg no representable como entero en auditoría. Unificación revertida.');
+                        }
                         $antes = (array) $fila;
                         DB::table($tabla)->where($clavePrimaria, $idFila)->update([
                             'inmueble_id' => $principalId,
                             ...($this->tieneUpdatedAt($tabla) ? ['updated_at' => now()] : []),
                         ]);
-                        $despues = $antes;
-                        $despues['inmueble_id'] = $principalId;
+                        $despues = (array) DB::table($tabla)->where($clavePrimaria, $idFila)->first();
                         $registrar($tabla, 'REASIGNADO', $idFila, $antes, $despues, [
                             'clave_primaria' => $clavePrimaria,
                         ]);
@@ -1478,6 +1489,26 @@ final class UnificacionInmueblesService
             }
         }
 
+        // No fusionar suministros: sus IDs pueden tener boletas dependientes.
+        // Si la clave de destino ya existe, exigir una resolución explícita.
+        $serviciosDuplicados = DB::table('inmuebles_servicios as a')
+            ->join('inmuebles_servicios as b', function ($j): void {
+                $j->on('a.prestador_id', '=', 'b.prestador_id')
+                    ->on('a.identificador_externo', '=', 'b.identificador_externo');
+            })
+            ->where('a.inmueble_id', $p->id)
+            ->where('b.inmueble_id', $s->id)
+            ->select('a.id as principal', 'b.id as secundario')->get();
+        foreach ($serviciosDuplicados as $fila) {
+            $bloqueos[] = "Servicios con clave repetida: {$fila->principal} y {$fila->secundario}. Requieren revisión de boletas y vigencias.";
+        }
+
+        $trasladosAdicionales = [];
+        foreach (self::RELACIONES_ADICIONALES as $tabla) {
+            $trasladosAdicionales[$tabla] = DB::table($tabla)
+                ->where('inmueble_id', $s->id)->count();
+        }
+
         $idsDuplicadosPorTabla = collect($duplicados)
             ->groupBy('tabla')
             ->map(fn ($filas) => $filas->pluck('id_secundario')->map(fn ($id) => (int) $id)->all());
@@ -1501,6 +1532,7 @@ final class UnificacionInmueblesService
                 'conflictos' => $secundario['conflictos']->count(),
                 'resoluciones_origen' => $secundario['resoluciones_origen']->count(),
                 'aliases_previos' => $secundario['absorbidos']->count(),
+                ...$trasladosAdicionales,
             ],
             'duplicados_exactos_eliminados' => count($duplicados),
             'bloqueos' => count($bloqueos),
@@ -1602,6 +1634,7 @@ SQL);
     {
         return match ($tabla) {
             'inmuebles_resoluciones_origen' => 'id_inmueble_resolucion_origen',
+            'garantes_registros' => 'nroreg',
             default => 'id',
         };
     }
@@ -1609,6 +1642,7 @@ SQL);
     private function tieneUpdatedAt(string $tabla): bool
     {
         return in_array($tabla, [
+            ...self::RELACIONES_ADICIONALES,
             'inmuebles_origenes',
             'inmuebles_propietarios',
             'inmuebles_partidas',

@@ -16,7 +16,7 @@ use RuntimeException;
 final class PublicarPartidasImpuestosCobolV4 extends Command
 {
     protected $signature = 'impuestos:cobol-publicar-v4 {--aplicar : Vincula solo claves corroboradas} {--confirmar= : Confirmación explícita: DESARROLLO o PRODUCCION} {--esperadas= : Cantidad exacta corroborada en la última auditoría} {--huella= : SHA-256 obligatorio para publicar en Produccion} {--exportar : Guarda CSV de evidencias}';
-    protected $description = 'Vincula exclusivamente partidas corroboradas por ambas cuentas COBOL; simula por defecto';
+    protected $description = 'Vincula partidas por cuentas COBOL concordantes o propietario inequívoco; simula por defecto';
 
     public function handle(): int
     {
@@ -205,14 +205,24 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
                 else $estado = 'CANDIDATO_UNICO_POR_CUENTA_PROPIETARIO';
 
                 $totales[$estado] = ($totales[$estado] ?? 0)+1;
-                if ($estado === 'CORROBORADO_POR_PROPIETARIO_E_INQUILINO' && $id !== null) {
+                if (in_array($estado, [
+                    'CORROBORADO_POR_PROPIETARIO_E_INQUILINO',
+                    'CANDIDATO_UNICO_POR_CUENTA_PROPIETARIO',
+                    'CANDIDATO_CUENTA_PROP_INQUILINO_SIN_DATOS',
+                ], true) && $id !== null
+                    && count(array_filter(array_keys($propCuentas),
+                        static fn ($cta): bool =>
+                            preg_match('/^[0-9]{11}$/D', (string)$cta) !== 1
+                    )) === 0) {
                     $vinculosPublicables[] = [
                         'tipo'=>trim((string)$primera->tipo),
                         'partida'=>trim((string)$primera->partida),
                         'sucursal_cobol'=>trim((string)$primera->sucursal_cobol),
                         'inmueble_id'=>$id,
                         'estado'=>'CORROBORADO',
-                        'metodo'=>'COBOL_CUENTAS_PROPIETARIO_E_INQUILINO_V3',
+                        'metodo'=>$estado === 'CORROBORADO_POR_PROPIETARIO_E_INQUILINO'
+                            ? 'COBOL_CUENTAS_PROPIETARIO_E_INQUILINO_V3'
+                            : 'COBOL_CUENTA_PROPIETARIO',
                         'evidencia'=>json_encode([
                             'fotografias'=>array_map(static fn ($fid) => $fotos[$fid] ?? (string)$fid, array_keys($fotosMae)),
                             'cuentas_propietarios'=>array_keys($propCuentas),
@@ -220,7 +230,9 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
                             'evidencia_propietario'=>$evidProp,
                             'evidencia_inquilino'=>$evidInq,
                             'porcentajes_solo_fotografias'=>$porcentajes,
-                            'version_regla'=>'V3',
+                            'version_regla'=>$estado === 'CORROBORADO_POR_PROPIETARIO_E_INQUILINO'
+                                ? 'V3' : 'V4_PROP',
+                            'criterio_conciliacion'=>$estado,
                         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
                     ];
                 }
@@ -258,7 +270,7 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
             }
         }
         if ($ruta) $this->info('CSV privado: '.$ruta);
-        $this->line('CLAVES PUBLICABLES POR V3: '.count($vinculosPublicables));
+        $this->line('CLAVES PUBLICABLES: '.count($vinculosPublicables));
         $huella = hash('sha256', implode("\n", array_map(static fn (array $r): string =>
             $r['tipo'].'|'.$r['partida'].'|'.$r['sucursal_cobol'].'|'.$r['inmueble_id'], $vinculosPublicables)));
         $this->line('HUELLA DEL LOTE: '.$huella);
@@ -348,11 +360,6 @@ final class PublicarPartidasImpuestosCobolV4 extends Command
 
     private static function dir(string $texto): string
     {
-        // No utilizar coincidencias difusas: "PISO 2" y "P.2" se equiparan,
-        // pero no se ignoran numeracion, piso, unidad ni indicaciones internas.
-        $s = strtoupper(Str::ascii(trim($texto)));
-        $s = preg_replace('/\bPISO\b/u', 'P', $s) ?? $s;
-        $s = preg_replace('/\bDEPTO\b|\bDEPARTAMENTO\b/u', 'DTO', $s) ?? $s;
-        return preg_replace('/[^A-Z0-9]/', '', $s) ?? '';
+        return \App\Services\NormalizadorDomicilioFiscal::normalizar($texto);
     }
 }

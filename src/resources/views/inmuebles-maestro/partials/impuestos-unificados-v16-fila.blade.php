@@ -6,7 +6,7 @@
     $propRefFiscalV16 = $inqRefFiscalV16 === null ? null : round($importeFiscalV16 - $inqRefFiscalV16, 2);
     $ctaInqFiscalV16 = \App\Services\ImpuestosCobolEvidenciasPeriodoV7::formatearCuenta($concuerdaFiscalV16 ? $e->cuenta_inquilino_contrato : null);
     $ctaPropFiscalV16 = \App\Services\ImpuestosCobolEvidenciasPeriodoV7::formatearCuenta($e->cuenta_propietario_foto);
-    $tipoFiscalV16 = ['II' => 'Inmobiliario', 'SS' => 'Aguas Santafesinas', 'TM' => 'Tasa municipal'][$e->tipo] ?? $e->tipo;
+    $tipoFiscalV16 = app(\App\Services\CatalogoImpuestosService::class)->nombre($e->tipo);
 @endphp
 <tr>
     <td><strong>{{ $tipoFiscalV16 }}</strong><br><span class="small text-muted">Partida: {{ $e->partida }}</span></td>
@@ -31,7 +31,7 @@
     <td>{{ $porcentajeFiscalV16 === null ? '—' : number_format($porcentajeFiscalV16, 2, ',', '.').' %' }}</td>
     <td>{{ $inqRefFiscalV16 === null ? '—' : '$ '.number_format($inqRefFiscalV16, 2, ',', '.') }}</td>
     <td>{{ $propRefFiscalV16 === null ? '—' : '$ '.number_format($propRefFiscalV16, 2, ',', '.') }}</td>
-    <td><span class="badge {{ $concuerdaFiscalV16 ? 'text-bg-info' : 'text-bg-warning' }}">{{ $concuerdaFiscalV16 ? 'Contrato concordante' : 'Revisión contractual' }}</span><br>
+    <td><span class="badge {{ $concuerdaFiscalV16 ? 'text-bg-info' : 'text-bg-secondary' }}">{{ $concuerdaFiscalV16 ? 'Contrato concordante' : 'Distribución contractual no corroborada' }}</span><br>
         <span class="small text-muted">{{ $situacionFiscalV16 }}.</span>
     </td>
 </tr>
