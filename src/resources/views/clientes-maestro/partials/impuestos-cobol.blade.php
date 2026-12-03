@@ -5,7 +5,7 @@
 
 @php
     $registros = $impuestosCobol->paraCuentas(
-        $cuentas, $filtroRol ?? 'TODOS'
+        $cuentas, $filtroRol ?? 'TODOS', $prefijosVisibles ?? []
     );
 
     $gruposFiscales = $registros->groupBy(
@@ -40,6 +40,13 @@
             $contextoServicios['servicios']->pluck('id'),$registros->pluck('novedad_id')->filter()),$hoyAgendaFiscal)->get();
     }
 
+    // Sólo se recupera documentación con los permisos existentes. La identidad
+    // fiscal es tipo + partida + sede; una coincidencia no imputa deuda ni pago.
+    $claveServicioFiscal = static fn($v) => json_encode([(string)$v->tipo, (string)$v->partida, (string)$v->sucursal_cobol]);
+    $serviciosPorClave = $puedeConsultarAgendaFiscal
+        ? $contextoServicios['servicios']->where('coincide_partida', true)->groupBy($claveServicioFiscal)
+        : collect();
+    $serviciosMostrados = [];
     $porDomicilio = app(\App\Services\AgrupadorFiscalFichaService::class)->agrupar($gruposFiscales);
     $fechaFiscal = static function ($fecha) {
         $f = trim((string)$fecha);
@@ -68,6 +75,9 @@
             Incluye partidas garantizadas, no garantizadas,
             históricas y sin vínculo físico complementario.
             Los importes son nominales y no acreditan deuda ni pago.
+            Las boletas se muestran una sola vez por servicio y no acreditan responsabilidad, deuda ni pago del cliente.
+            Los porcentajes de IMPACAR corresponden al inquilino identificado, no al propietario.
+            El domicilio y estado del inquilino corresponden al maestro COBOL importado disponible, no necesariamente al momento de cada fotografía.
         </p>
 
         @if($puedeConsultarAgendaFiscal)
@@ -81,7 +91,7 @@
         <details class="border rounded mb-2" @if($porDomicilio->count() <= 3) open @endif>
         <summary class="fw-semibold bg-light p-2">
             {{ $tituloFiscal }} · {{ [1=>'Santa Fe',2=>'Santo Tomé'][$sedeFiscal] ?? $sedeFiscal }}
-            @if($idFiscal)<small class="text-muted">#{{ $idFiscal }}</small>@else<small class="text-muted"> · agrupación documental, sin vínculo físico</small>@endif
+            @if($idFiscal)<small class="text-muted"> · referencia física #{{ $idFiscal }} (ver cada partida)</small>@else<small class="text-muted"> · agrupación documental, sin vínculo físico</small>@endif
             <span class="badge text-bg-secondary ms-2">{{ $partidasDomicilio->count() }} {{ $partidasDomicilio->count() === 1 ? 'partida' : 'partidas' }}</span>
         </summary>
         <div class="table-responsive">
@@ -91,7 +101,7 @@
                         <th>Cuenta COBOL</th>
                         <th>Tipo / partida</th>
                         <th>Garantía registrada</th>
-                        <th>Porcentaje COBOL</th><th>Importe nominal / vencimiento</th><th>Antecedentes</th>
+                        <th>A cargo del inquilino (COBOL)</th><th>Importe nominal / vencimiento</th><th>Antecedentes</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -124,6 +134,19 @@
                         <td>
                             <strong>{{ $catalogoFiscal->nombre($r->tipo) }}</strong>
                             {{ $r->partida }}
+                            @php
+                                $idsPartidaFiscal = $grupo
+                                    ->map(fn($v) => $v->inmueble_canonico_id ?? $v->inmueble_id)
+                                    ->filter()
+                                    ->unique();
+                            @endphp
+                            @if($idsPartidaFiscal->isEmpty())
+                                <div class="small text-muted">Sin vínculo físico confirmado</div>
+                            @elseif($idsPartidaFiscal->count() > 1)
+                                <div class="small text-warning">Vínculos físicos distintos: {{ $idsPartidaFiscal->implode(', ') }}</div>
+                            @else
+                                <div class="small text-muted">Vínculo #{{ $idsPartidaFiscal->first() }}@if($grupo->contains(fn($v)=>!$v->inmueble_id)) · antecedentes también sin vínculo @endif</div>
+                            @endif
 
                         </td>
 
@@ -150,9 +173,17 @@
                         </td>
 
                         <td>
-                            @forelse($grupo->pluck('porcentaje_cobol')->filter(fn($v)=>$v !== null)->unique() as $pct)
-                                <div>{{ number_format((float)$pct,2,',','.') }} %</div>
-                            @empty — @endforelse
+                            @forelse($grupo->filter(fn($v)=>$v->distribucion_id)->unique(fn($v)=>json_encode([$v->cuenta_inquilino_cobol,$v->porcentaje_cobol,$v->garantia_cobol]))->sortBy(fn($v)=>[$v->estado_inquilino === 'ACTIVO' ? 0 : ($v->estado_inquilino === 'BAJA' ? 2 : 1), $v->cuenta_inquilino_cobol]) as $cargo)
+                                <div class="small mb-1">
+                                    <strong>{{ \App\Services\ImpuestosCobolEvidenciasPeriodoV7::formatearCuenta($cargo->cuenta_inquilino_cobol) }}</strong>
+                                    {{ $cargo->nombre_inquilino ?? 'Nombre no disponible en origen' }}
+                                    @if($cargo->porcentaje_cobol !== null) · {{ number_format((float)$cargo->porcentaje_cobol,2,',','.') }} % @endif
+                                    · {{ ['G'=>'Garantizado','N'=>'No garantizado'][$cargo->garantia_cobol] ?? ($cargo->garantia_cobol ?: 'Garantía sin informar') }}
+                                    @if($cargo->estado_inquilino === 'BAJA') <span class="badge text-bg-secondary">Baja</span> @elseif($cargo->estado_inquilino === 'ACTIVO') <span class="badge text-bg-light">Activo en maestro</span> @endif
+                                    @if($cargo->domicilio_inquilino)<div class="text-muted">Domicilio según INQUILINO: {{ $cargo->domicilio_inquilino }}</div>@endif
+                                    @if($cargo->fecha_juicio_inquilino) <span class="badge text-bg-warning">Juicio</span> @endif
+                                </div>
+                            @empty <span class="text-muted">Sin distribución de inquilinos visible</span> @endforelse
                         </td>
                         <td>
                             @forelse($grupo->filter(fn($v)=>$v->novedad_id)->unique('novedad_id') as $n)
@@ -174,6 +205,15 @@
                                         </strong>
 
                                         <div>Domicilio fiscal original: {{ $foto->domicilio_fiscal ?: 'Sin domicilio informado' }}</div>
+                                        @if($foto->distribucion_id)
+                                            <div>Cuenta inquilino: {{ \App\Services\ImpuestosCobolEvidenciasPeriodoV7::formatearCuenta($foto->cuenta_inquilino_cobol) }} · {{ $foto->nombre_inquilino ?? 'Nombre no disponible en origen' }}</div>
+                                            <div>Domicilio según INQUILINO: {{ $foto->domicilio_inquilino ?: 'Sin domicilio informado' }}</div>
+                                            <div>Estado según maestro: {{ $foto->estado_inquilino ?? 'Sin informar' }} @if($foto->fecha_juicio_inquilino) · Juicio @endif</div>
+                                            @if($foto->via_consulta === 'INQUILINO_IMPACAR')
+                                                <div class="text-muted">CONIMP: impuesto a cargo del inquilino, recuperado por cuenta de propietario en INQUILINO.</div>
+                                            @endif
+                                        @endif
+                                        @if(!$foto->inmueble_id)<div class="text-muted">Sin vínculo físico corroborado para esta evidencia.</div>@endif
 
                                         @if($foto->baja)
                                             <span class="badge text-bg-secondary">
@@ -183,7 +223,7 @@
 
                                         @if(!$foto->maestro_id)
                                             <div class="text-muted">
-                                                Sin MAEPART en esta copia
+                                                {{ $foto->maestro_otra_cuenta_id ? 'MAEPART de otra cuenta en esta copia' : 'Sin MAEPART en esta copia' }}
                                             </div>
                                         @endif
 
@@ -237,6 +277,20 @@
                         </td>
                     </tr>
 
+                    @if($puedeConsultarAgendaFiscal)
+                        @foreach($serviciosPorClave->get($claveServicioFiscal($r), collect()) as $servicioFiscal)
+                            @if(!isset($serviciosMostrados[$servicioFiscal->id]))
+                                @php
+                                    $serviciosMostrados[$servicioFiscal->id] = true;
+                                @endphp
+                                <tr><td colspan="6" class="pt-0 border-0">
+                                    @include('clientes-maestro.partials.documentacion-partida-fiscal')
+                                </td></tr>
+                            @else
+                                <tr><td colspan="6" class="small text-muted pt-0">Documentación de esta misma partida ya mostrada en otra cuenta de la ficha (no se duplica).</td></tr>
+                            @endif
+                        @endforeach
+                    @endif
                 @empty
                     <tr>
                         <td colspan="6" class="text-muted">
@@ -252,70 +306,25 @@
         @endforeach
         @if($gruposFiscales->isEmpty())<p class="text-muted">Sin impuestos registrados para estas cuentas.</p>@endif
 
-{{-- Servicios operativos: acceso global hasta validar permisos por sede. --}}
+{{-- Mantener servicios manuales u otros documentos no mostrados en una fila fiscal. --}}
 @if($puedeConsultarAgendaFiscal)
     @php
-        $titulosServicios = []; $titulosInmuebles = [];
-        foreach ($porDomicilio as $grupoId => $partidasGrupo) {
-            $idGrupo = json_decode($grupoId,true)[1];
-            if ($idGrupo) $titulosInmuebles[$idGrupo] ??= $grupoId;
-            foreach ($partidasGrupo as $partidaGrupo) {
-                $r = $partidaGrupo->first();
-                $k = json_encode([$r->tipo, $r->partida, (string)$r->sucursal_cobol]);
-                $titulosServicios[$k] ??= $grupoId;
-            }
-        }
-        $gruposServicios = $contextoServicios['servicios']->groupBy(function($s) use ($titulosServicios, $titulosInmuebles) {
-            $k = json_encode([$s->tipo, $s->partida, (string)$s->sucursal_cobol]);
-            return $titulosServicios[$k] ?? $titulosInmuebles[$s->inmueble_id] ?? json_encode([$s->sucursal_cobol, $s->inmueble_id, $s->domicilio ?? 'Sin vínculo físico', 'contexto']);
-        })->sortBy(fn($g,$k) => mb_strtoupper(json_decode($k,true)[2], 'UTF-8'), SORT_NATURAL);
+        $serviciosAdicionales = $contextoServicios['servicios']->reject(fn($v)=>isset($serviciosMostrados[$v->id]));
     @endphp
-    <details class="border rounded p-2 mt-3">
-        <summary class="fw-semibold">
-            Servicios y boletas de inmuebles relacionados
-            <span class="badge text-bg-primary">{{ $contextoServicios['servicios']->count() }}</span>
-        </summary>
-        <p class="small text-muted mt-2 mb-1">Permite consultar los servicios, suministros y boletas registrados en GeI-Web por cuenta COBOL y por inmueble relacionado, incluyendo importes, vencimientos y documentación disponible.</p>
-        <div class="card-body">
-            <p class="small text-muted">Incluye las partidas de esta cuenta y, cuando corresponde, servicios manuales adicionales del inmueble, identificados como contexto. Una boleta del inmueble no acredita responsabilidad, deuda ni pago de este cliente.</p>
-            @forelse($gruposServicios as $grupoId => $grupoServicios)
-                @php [$sedeServicio, $idServicioInmueble, $tituloServicio] = json_decode($grupoId,true); @endphp
+    @if($serviciosAdicionales->isNotEmpty())
+        <details class="border rounded p-2 mt-3">
+            <summary class="fw-semibold">Otros servicios y documentos del inmueble ({{ $serviciosAdicionales->count() }})</summary>
+            <p class="small text-muted mt-2">Contexto del inmueble, sin imputación de deuda, responsabilidad ni pago a este cliente.</p>
+            @foreach($serviciosAdicionales->groupBy('inmueble_id') as $idServicioInmueble => $grupoServicios)
                 <h3 class="h6 bg-light border rounded p-2 mt-3">
-                    @if($idServicioInmueble)<a href="{{ route('inmuebles.impuestos.index', ['inmueble'=>$idServicioInmueble]) }}">{{ $tituloServicio }} · #{{ $idServicioInmueble }}</a>@else{{ $tituloServicio }} · Sin vínculo físico @endif · {{ [1=>'Santa Fe',2=>'Santo Tomé'][$sedeServicio] ?? '' }}
+                    @if($idServicioInmueble)<a href="{{ route('inmuebles.impuestos.index', ['inmueble'=>$idServicioInmueble]) }}">{{ $grupoServicios->first()->domicilio }} · #{{ $idServicioInmueble }}</a>@else Sin vínculo físico @endif
                 </h3>
-                @foreach($grupoServicios->sortBy(fn($s) => $catalogoFiscal->ordenar($s->tipo, $s->identificador_externo, $s->prestador)) as $servicioFiscal)
-                    @php $boletasFiscal = $contextoServicios['boletas']->get($servicioFiscal->id, collect()); @endphp
-                    <details class="border rounded p-2 mb-2">
-                        <summary>
-                            <strong>{{ $catalogoFiscal->nombre($servicioFiscal->tipo, $servicioFiscal->prestador) }}</strong> · {{ $servicioFiscal->identificador_externo }}
-                            <span class="badge text-bg-{{ $servicioFiscal->coincide_partida ? 'primary' : 'secondary' }}">{{ $servicioFiscal->coincide_partida ? 'Partida de esta cuenta' : 'Contexto del inmueble' }}</span>
-                            <small>{{ $servicioFiscal->activo ? 'Registro habilitado' : 'Registro inactivo' }} · {{ $boletasFiscal->count() }} boletas</small>
-                        </summary>
-                        <div class="small mt-2">@if($servicioFiscal->prestador_id === null)Prestador sin homologar · @endif Origen: {{ $servicioFiscal->origen }} · Vigencia: {{ $servicioFiscal->vigencia_desde ? \Illuminate\Support\Carbon::parse($servicioFiscal->vigencia_desde)->format('d/m/Y') : '—' }} a {{ $servicioFiscal->vigencia_hasta ? \Illuminate\Support\Carbon::parse($servicioFiscal->vigencia_hasta)->format('d/m/Y') : '—' }}</div>
-                        @if($boletasFiscal->isEmpty())
-                            <p class="small text-muted mb-0">Sin boletas registradas.</p>
-                        @else
-                            <div class="table-responsive mt-2"><table class="table table-sm align-middle">
-                                <thead><tr><th>Período</th><th>Cuota</th><th>Número</th><th>Importe</th><th>Vencimiento</th><th>Estado prestador</th><th>Estado GeI</th><th>PDF</th></tr></thead>
-                                <tbody>
-                                @foreach($boletasFiscal as $boletaFiscal)
-                                    <tr>
-                                        <td>{{ $boletaFiscal->periodo }}</td><td>{{ $boletaFiscal->cuota }}</td><td>{{ $boletaFiscal->numero_boleta ?? '—' }}</td>
-                                        <td>$ {{ number_format((float)$boletaFiscal->importe,2,',','.') }}</td><td>{{ $boletaFiscal->vencimiento ? \Illuminate\Support\Carbon::parse($boletaFiscal->vencimiento)->format('d/m/Y') : '—' }}</td>
-                                        <td>{{ $boletaFiscal->estado_prestador }}</td><td>{{ $boletaFiscal->estado_gei }}</td>
-                                        <td>@if($boletaFiscal->ruta_pdf)<a target="_blank" rel="noopener" href="{{ route('inmuebles.impuestos.inventario.boletas.pdf',['servicio'=>$servicioFiscal->id,'boleta'=>$boletaFiscal->id]) }}">Ver PDF</a>@else — @endif</td>
-                                    </tr>
-                                @endforeach
-                                </tbody>
-                            </table></div>
-                        @endif
-                    </details>
+                @foreach($grupoServicios as $servicioFiscal)
+                    @include('clientes-maestro.partials.documentacion-partida-fiscal')
                 @endforeach
-            @empty
-                <p class="text-muted mb-0">Sin servicios registrados para los inmuebles relacionados.</p>
-            @endforelse
-        </div>
-    </details>
+            @endforeach
+        </details>
+    @endif
 @endif
 
 @include('clientes-maestro.partials.historial-fiscal-cuenta', ['historialFiscal'=>$historialFiscal])

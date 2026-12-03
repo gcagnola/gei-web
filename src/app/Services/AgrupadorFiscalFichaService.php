@@ -40,29 +40,52 @@ final class AgrupadorFiscalFichaService
             $r = $grupo->first();
             $cuenta = $r->rol.'|'.$r->cuenta.'|'.$r->sucursal_cobol;
             $ids = $grupo->map(fn ($x) => $x->inmueble_canonico_id ?? $x->inmueble_id)->filter()->unique();
-            $doms = $grupo->pluck('domicilio_fiscal')->filter()->map(fn ($d) => self::domicilio($d))->filter()->unique()->values();
+            $doms = $grupo->map(fn ($x) => ($x->domicilio_fiscal ?? null) ?: ($x->domicilio_inquilino ?? null))
+                ->filter()->map(fn ($d) => self::domicilio($d))->filter()->unique()->values();
             $id = $ids->count() === 1 ? $ids->first() : null;
             $dom = $doms->count() === 1 ? $doms->first() : null;
-            $items[$clave] = [$r, $cuenta, $id, $dom, $ids->count() > 1];
+            $items[$clave] = [$r, $cuenta, $id, $dom, $ids->count() > 1, $doms];
             if (!$id && $ids->isEmpty() && $dom && preg_match('/^(.+\s[0-9]+)\s+UNIDAD\s+[0-9]+\s+([0-9]{2}-[0-9]{2})$/', $dom, $m)) {
                 $unidades[$cuenta][$m[1].' '.$m[2]][$dom] = true;
             }
         }
+        // Un domicilio documental exacto puede compartir una agrupación visual
+        // con un inmueble ya vinculado, exclusivamente dentro de la misma
+        // cuenta, rol y sede. No se cambia el vínculo de ninguna partida.
+        $anclas = [];
+        foreach ($items as $clave => [$r, $cuenta, $id, $dom, $conflicto, $doms]) {
+            if (!$id || $conflicto || $doms->count() > 1) continue;
+            $v = $partidas->get($clave)->first(fn ($x) => (string)($x->inmueble_canonico_id ?? $x->inmueble_id) === (string)$id);
+            $titulo = $v->domicilio_canonico ?? $v->domicilio ?? '';
+            $normalizado = self::domicilio($titulo);
+            if ($normalizado === '' || ($dom && $dom !== $normalizado)) continue;
+            $anclas[$cuenta][$normalizado][(string)$id] = $titulo;
+        }
         $salida = collect();
         $titulos = [];
         foreach ($partidas as $clave => $grupo) {
-            [$r, $cuenta, $id, $dom, $conflicto] = $items[$clave];
+            [$r, $cuenta, $id, $dom, $conflicto, $doms] = $items[$clave];
             $dom = $dom ? self::equivalencia($dom, $unidades[$cuenta] ?? []) : null;
             if ($id) {
-                $key = json_encode(['id', $r->sucursal_cobol, $id]);
-                $titulo = $r->domicilio_canonico ?? $r->domicilio ?? 'Inmueble vinculado';
+                $key = json_encode(['id', (string)$r->sucursal_cobol, (string)$id]);
+                $vinculada = $grupo->first(fn ($x) => (string)($x->inmueble_canonico_id ?? $x->inmueble_id) === (string)$id);
+                $titulo = $vinculada->domicilio_canonico ?? $vinculada->domicilio ?? 'Inmueble vinculado';
             } elseif ($dom && !$conflicto) {
-                $key = json_encode(['doc', $cuenta, $dom]);
-                $titulo = $dom;
+                $candidatas = $anclas[$cuenta][$dom] ?? [];
+                if (count($candidatas) === 1) {
+                    $id = array_key_first($candidatas);
+                    $key = json_encode(['id', (string)$r->sucursal_cobol, (string)$id]);
+                    $titulo = $candidatas[$id];
+                } else {
+                    $key = json_encode(['doc', $cuenta, $dom]);
+                    $titulo = $dom;
+                }
             } else {
                 // No fusionar partidas sin domicilio o con antecedentes contradictorios.
                 $key = json_encode(['partida', $clave]);
-                $titulo = 'Sin domicilio único · '.$r->tipo.' '.$r->partida;
+                $titulo = $doms->count() > 1
+                    ? 'Domicilios documentales distintos · '.$r->tipo.' '.$r->partida.' · '.$doms->sort()->implode(' / ')
+                    : 'Sin domicilio único · '.$r->tipo.' '.$r->partida;
             }
             if (!$salida->has($key)) {
                 $salida->put($key, collect());

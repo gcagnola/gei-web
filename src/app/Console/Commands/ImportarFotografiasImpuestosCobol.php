@@ -53,6 +53,9 @@ final class ImportarFotografiasImpuestosCobol extends Command
                 }
             }
 
+            [$datos, $descartados] = app(\App\Services\DepuradorFiscalCobolService::class)->depurar($datos);
+            $meta = $datos['foto'];
+            $this->line('DESCARTADOS POR PERTENENCIA / NOVPART SIN CLAVE: '.json_encode($descartados));
             $fotoId = DB::transaction(function () use ($datos, $meta): int {
                 $codigo = $meta['codigo'];
                 $previa = DB::table('impuestos_cobol_fotografias')->where('codigo', $codigo)->first();

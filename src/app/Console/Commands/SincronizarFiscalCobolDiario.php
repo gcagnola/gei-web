@@ -178,6 +178,9 @@ final class SincronizarFiscalCobolDiario extends Command
                 }
             }
         }
+        [$data, $descartados] = app(\App\Services\DepuradorFiscalCobolService::class)->depurar($data);
+        $f = $data['foto'];
+        $this->line('DESCARTADOS POR PERTENENCIA / NOVPART SIN CLAVE: '.json_encode($descartados));
         $this->line('Copia: '.$f['codigo']);
         $this->line('Partidas='.count($data['partidas']).' Novedades='.count($data['novedades']).' Distribuciones='.count($data['distribuciones']));
         $anterior = DB::table('impuestos_cobol_fotografias')->where('codigo', $f['codigo'])->first();
