@@ -95,7 +95,7 @@ final class AuditarDistribucionImpuestosCobolV6 extends Command
             ->join('inmuebles_servicios as s', 's.impuesto_cobol_vinculo_id','=','v.id')
             ->join('impuestos_cobol_fotografias as f', 'f.id','=','n.fotografia_id')
             ->where('v.estado','CORROBORADO')
-            ->where('s.origen','COBOL_V5');
+            ->whereIn('s.origen', ['COBOL_FISCAL', 'COBOL_V5']);
         if ($idFiltro !== null) $q->where('v.inmueble_id',$idFiltro);
         $novedades = $q->select('v.inmueble_id','n.fotografia_id','f.codigo as fotografia',
                 'n.tipo','n.partida','n.sucursal_cobol','n.cuota','n.importe',
@@ -260,7 +260,7 @@ final class AuditarDistribucionImpuestosCobolV6 extends Command
         arsort($conteos);
         $this->info('AUDITORÍA V6 — NOVPART / IMPACAR / CONTRATOS (SOLO LECTURA)');
         $this->table(['Métrica','Cantidad'], [
-            ['Registros NOVPART de claves publicadas en V5', $novedades->count()],
+            ['Registros NOVPART de claves fiscales corroboradas', $novedades->count()],
             ['Identidades fiscales de período/cuota/vencimiento', count($identidades)],
             ['Observaciones idénticas entre fotografías (sin contar como boletas nuevas)',
                 $novedades->count()-count($huellas)],

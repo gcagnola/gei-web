@@ -17,8 +17,8 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
 {
     protected $signature = 'impuestos:cobol-evidencias-v7
         {--csv= : Nombre del informe V6 dentro de storage/app/private/importaciones/impuestos_cobol (por defecto, el más reciente)}
-        {--aplicar : Guardar sólo evidencias documentales en Desarrollo}
-        {--confirmar= : Confirmación explícita DESARROLLO}
+        {--aplicar : Guardar sólo evidencias documentales}
+        {--confirmar= : Confirmación explícita según entorno}
         {--esperadas= : Total de identidades únicas esperado}
         {--concordantes= : Identidades contractuales concordantes esperadas}
         {--sha256= : SHA-256 obligatorio del CSV V6 para publicar en Produccion}';
@@ -29,6 +29,10 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
         'EVIDENCIA_CONTRACTUAL_CONCORDANTE',
         'SIN_CONTRATO_CUBRIENDO_PERIODO',
         'CAMBIO_CONTRACTUAL_EN_PERIODO',
+        'PARTIDA_BAJA_EN_FOTO',
+        'INQUILINO_DE_FOTO_NO_APLICA_A_PERIODO',
+        'VARIOS_INQUILINOS_APLICAN_AL_PERIODO',
+        'CONTRATO_O_PORCENTAJE_MULTIPLE',
     ];
 
     private const CABECERA = [
@@ -181,14 +185,14 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
                     ->on('v.sucursal_cobol','=','n.sucursal_cobol');
             })
             ->join('inmuebles_servicios as s','s.impuesto_cobol_vinculo_id','=','v.id')
-            ->where('s.origen','COBOL_V5')->where('v.estado','CORROBORADO')
+            ->whereIn('s.origen', ['COBOL_FISCAL', 'COBOL_V5'])->where('v.estado','CORROBORADO')
             ->select('n.id as novedad_id','n.fotografia_id','f.codigo as fotografia',
                 'v.id as vinculo_id','v.inmueble_id','n.tipo','n.partida','n.sucursal_cobol',
                 'n.cuota','n.importe','n.fecha_desde_cobol','n.fecha_hasta_cobol',
                 'n.fecha_vencimiento_cobol')->get();
         foreach ($nov as $n) {
             $k = implode('|',[$n->fotografia,trim($n->tipo),trim($n->partida),trim($n->sucursal_cobol)]);
-            if (isset($fuentes[$k])) throw new RuntimeException('Novedad duplicada en la consulta V5: '.$k);
+            if (isset($fuentes[$k])) throw new RuntimeException('Novedad duplicada en la consulta fiscal: '.$k);
             $fuentes[$k] = $n;
         }
 
@@ -227,8 +231,15 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
                     ->where('fotografia_id',$n->fotografia_id)
                     ->where('tipo',$n->tipo)->where('partida',$n->partida)
                     ->where('sucursal_cobol',$n->sucursal_cobol)->first();
-                if ($fotoProp === null || (bool)$fotoProp->baja) {
-                    throw new RuntimeException('Partida no activa/ausente en la misma fotografía: '.$k);
+                if ($fotoProp === null) {
+                    throw new RuntimeException('Partida ausente en la misma fotografía: '.$k);
+                }
+
+                $bajaFoto = (bool)$fotoProp->baja;
+                $estadoBaja = $x['estado'] === 'PARTIDA_BAJA_EN_FOTO';
+
+                if ($bajaFoto !== $estadoBaja) {
+                    throw new RuntimeException('Estado de baja contradictorio con MAEPART: '.$k);
                 }
                 $propFoto = trim((string)$fotoProp->cuenta_propietario_cobol);
                 $desde = self::fecha(trim((string)$n->fecha_desde_cobol));
@@ -305,7 +316,7 @@ final class PublicarEvidenciasPeriodosCobolV7 extends Command
             fclose($h);
         }
         if (count($datos) !== count($fuentes)) {
-            throw new RuntimeException('El CSV no contiene exactamente todas las novedades V5 actuales: '.count($datos).'/'.count($fuentes));
+            throw new RuntimeException('El CSV no contiene exactamente todas las novedades fiscales actuales: '.count($datos).'/'.count($fuentes));
         }
         // V14: se procesan todas las observaciones para comprobar su validez,
         // pero SOLO una representante por identidad fiscal puede publicarse.
