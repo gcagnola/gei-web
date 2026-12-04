@@ -76,7 +76,7 @@
 @endforeach
 <span id="doc-contador" aria-live="polite"></span>
 </div>
-<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Seleccionar</th><th>Tipo / partida</th><th>Propietarios</th><th>Domicilios originales / propuesta</th><th>Inquilinos e IMPACAR</th><th>Estado</th></tr></thead><tbody>
+<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Seleccionar</th><th>Tipo / partida</th><th>Propietarios</th><th>Domicilios originales / propuesta</th><th>Inquilinos y distribución</th><th>Estado</th></tr></thead><tbody>
 @php $grupoAnterior = null; @endphp
 @forelse($visibles as $clave=>$g)
 @php
@@ -96,17 +96,23 @@
 <td>@foreach($resumenRevision[$clave]['domicilios'] as $dom)<div>{{ $dom }}</div><small class="text-muted">→ {{ \App\Services\AgrupadorFiscalFichaService::domicilio($dom) }}</small>@endforeach
 @if(array_diff($e['domicilios'],$resumenRevision[$clave]['domicilios']))<details><summary class="small">Otros domicilios documentales históricos</summary>@foreach(array_diff($e['domicilios'],$resumenRevision[$clave]['domicilios']) as $dom)<div>{{ $dom }}</div>@endforeach</details>@endif</td>
 <td>
+<div class="small mb-1">Distribución vigente: <strong>{{ $obs['activo']===null?'No determinada':number_format($obs['activo'],2,',','.').'%' }}</strong></div>
+@if($obs['activo']!==null && $obs['activo']>100)<div class="text-danger">Revisar: distribución vigente superior al 100%.</div>@endif
+@forelse($inqActual as $x)
+@include('vinculacion-fiscal.distribucion-documental',['x'=>$x,'detalleTecnico'=>false])
+@empty<div class="small text-muted">Sin distribución vigente confirmada.</div>@endforelse
+<details class="mt-2"><summary class="small text-muted">Ver antecedentes y detalles técnicos</summary>
 <div class="small text-muted">{{ $g->where('fotografia',$fotoActual)->pluck('domicilio_fiscal')->filter()->isNotEmpty()?'MAEPART presente en última foto':'Sin MAEPART en última foto' }} · {{ $fotoActual ?? 'Sin fotografía' }}</div>
 <div class="small">Total IMPACAR observado (cuentas de esta consulta): <strong>{{ $obs['total']===null?'No determinado':number_format($obs['total'],2,',','.').'%' }}</strong></div>
-<div class="small">Porcentajes de cuentas con contrato vigente: <strong>{{ $obs['activo']===null?'No determinado':number_format($obs['activo'],2,',','.').'%' }}</strong> · {{ $obs['cantidad_activos'] }} cuentas</div>
-@if($obs['activo']!==null && $obs['activo']>100)<div class="text-danger">Revisar: suma de cuentas vigentes superior al 100%.</div>@endif
 @if($obs['incierto'])<div class="text-warning">Hay actividad o porcentajes sin confirmar.</div>@endif
-@forelse($inqActual as $x)
-@include('vinculacion-fiscal.distribucion-documental',['x'=>$x])
-@empty<div class="small text-muted">Sin distribuciones de contratos vigentes corroboradas en la última foto.</div>@endforelse
-@if($inqOtros->isNotEmpty())<details class="mt-2"><summary>Antecedentes y actividad no confirmada ({{ $inqOtros->count() }} observaciones)</summary>
-@foreach($inqOtros->groupBy('fotografia') as $foto=>$filas)<div class="small fw-semibold mt-2">{{ $foto }}</div>@foreach($filas as $x)@include('vinculacion-fiscal.distribucion-documental',['x'=>$x])@endforeach @endforeach
-</details>@endif
+@foreach($inqActual as $x)
+@include('vinculacion-fiscal.distribucion-documental',['x'=>$x,'detalleTecnico'=>true])
+@endforeach
+@if($inqOtros->isNotEmpty())
+<div class="small fw-semibold mt-2">Antecedentes y actividad no confirmada ({{ $inqOtros->count() }} observaciones)</div>
+@foreach($inqOtros->groupBy('fotografia') as $foto=>$filas)<div class="small fw-semibold mt-2">{{ $foto }}</div>@foreach($filas as $x)@include('vinculacion-fiscal.distribucion-documental',['x'=>$x,'detalleTecnico'=>true])@endforeach @endforeach
+@endif
+</details>
 </td>
 <td>@if($e['inmuebles']) Física #{{ implode(' / #',$e['inmuebles']) }} @else Sin vínculo físico @endif @if(isset($reflejadas[$clave]) && $reflejadas[$clave]['decision']==='COMPARTIR')<div class="badge text-bg-info">Impuestos compartidos #{{ $reflejadas[$clave]['id'] }}</div><div>{{ $reflejadas[$clave]['domicilio'] }}</div>@if(isset($reflejadas[$clave]['cuenta_propietario']))<a href="{{ route('archivo.unificacion.impuestos.index',['modo'=>'documental','rol'=>'PROPIETARIO','cuenta'=>$reflejadas[$clave]['cuenta_propietario'],'filtro'=>'todas']) }}">Ver decisión del propietario</a>@endif @elseif(isset($ocupadas[$clave]))<div>Decisión #{{ $ocupadas[$clave] }}</div>@elseif(in_array($clave,$clavesCompartidas,true))<div class="badge text-bg-info">Posible impuesto compartido</div>@endif</td></tr>
 @empty<tr><td colspan="6">Sin partidas para este filtro.</td></tr>@endforelse
