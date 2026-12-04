@@ -47,7 +47,7 @@
         ? $contextoServicios['servicios']->where('coincide_partida', true)->groupBy($claveServicioFiscal)
         : collect();
     $serviciosMostrados = [];
-    $porDomicilio = app(\App\Services\AgrupadorFiscalFichaService::class)->agrupar($gruposFiscales);
+    $porDomicilio = app(\App\Services\AgrupadorFiscalFichaService::class)->agrupar($gruposFiscales, app(\App\Services\UnificacionDocumentalFiscalService::class)->paraFicha($gruposFiscales));
     $fechaFiscal = static function ($fecha) {
         $f = trim((string)$fecha);
         if (!preg_match('/^[0-9]{8}$/', $f) || $f === '00000000') {

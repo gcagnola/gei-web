@@ -4,6 +4,7 @@
 @section('content')
 <div class="container-fluid py-3">
 <h1 class="h4">Vinculación fiscal de inmuebles</h1>
+@include('vinculacion-fiscal.pestanas', ['modoFiscal'=>'fisica'])
 <p class="text-muted">La vinculación física es complementaria. Todas las partidas siguen disponibles en las consultas por cuenta COBOL.</p>
 <div class="row g-2 mb-3">
 @foreach(['Claves fiscales'=>$totales['total'],'Asociadas por cuenta COBOL'=>$totales['asociadas'],'Sin cuenta en origen'=>$totales['sin_cuenta'],'Cuenta no identificada'=>$totales['no_identificadas'],'Con inmueble identificado'=>$totales['total']-$totales['pendientes'],'Candidatas sugeridas'=>$totales['sugeridas']] as $label=>$n)

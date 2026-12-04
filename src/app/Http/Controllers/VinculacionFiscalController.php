@@ -257,6 +257,7 @@ final class VinculacionFiscalController extends Controller
     public function index(Request $r)
     {
         $this->autorizar($r);
+        if ($r->query('modo') === 'documental') return app(\App\Http\Controllers\UnificacionDocumentalFiscalController::class)->index($r);
         $buscar = $r->validate(['buscar'=>'nullable|string|max:100','pendientes'=>'nullable|in:0,1,2,3','sede'=>'nullable|in:1,2','tipo_filtro'=>'nullable|string|max:8']);
         $totales = ['total'=>$this->base()->count(),'pendientes'=>$this->base()->whereNull('v.id')->count()];
         $totales += \App\Services\CoberturaFiscalCobolService::resumen($totales['total']);
@@ -309,6 +310,7 @@ final class VinculacionFiscalController extends Controller
     public function guardar(Request $r)
     {
         $this->autorizar($r);
+        if ($r->input('modo') === 'documental') return app(\App\Http\Controllers\UnificacionDocumentalFiscalController::class)->guardar($r);
         if ($r->boolean('masivo')) return $this->guardarMasivo($r);
         $f = $r->validate(['inmueble_id'=>'required|integer|min:1','motivo'=>'required|string|min:15|max:2000','confirmar'=>'accepted','lote'=>'nullable|array|min:1|max:30','lote.*'=>'required|string|max:200']);
         $claves = [];

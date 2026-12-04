@@ -154,4 +154,179 @@ final class AgrupadorFiscalFichaServiceTest extends TestCase
         self::assertCount(3,$g);
     }
 
+
+    public function test_equivalencias_documentales_reales_sf_st(): void
+    {
+        $casos = [
+            ['4 DE ENERO 2850 P.1 DPTO.1',
+             '4 DE ENERO 2850 P.1 DTO.1'],
+
+            ['9 DE JULIO 3058 P.A.',
+             '9 DE JULIO 3058 PA'],
+
+            ['CDA BUSTAMANTE 2215 P.1-DTO.5',
+             'CDA BUSTAMANTE 2215-P.1-DTO.5'],
+
+            ['CDA BUSTAMANTE 2215 P.1- DTO.5',
+             'CDA BUSTAMANTE 2215 P.1 DTO.5'],
+
+            ['GDOR VERA 3364 P.A. DTO.3',
+             'GDOR VERA 3364 PA DTO.3'],
+
+            ['GRAL PAZ 4350 P.6 DTO.49',
+             'GRAL PAZ 4350 P.6-DTO 49'],
+
+            ['SAN MARTIN 3080 P.1 DTO.1',
+             'SAN MARTIN 3080 P.1, DTO.1'],
+
+            ['AV.LUJAN 2947 P.A.DPTO.1',
+             'AV.LUJAN 2947 P.AL.DPTO.1'],
+
+            ['AV.LUJAN 2947 P.A.DPTO.1',
+             'AVENIDA LUJAN 2947 PLANTA ALTA DTO 1'],
+
+            ['IRIONDO 1978 DPTO. E PB.',
+             'IRIONDO 1978 DPTO.E PB.'],
+
+            ['AVDA BLAS PARERA 8175/77',
+             'AVENIDA BLAS PARERA 8175/77'],
+
+            ['4 DE ENERO 1875 DTO.1-',
+             '4 DE ENERO 1875 DTO.1'],
+        ];
+
+        foreach ($casos as [$a,$b]) {
+            self::assertSame(
+                AgrupadorFiscalFichaService::domicilio($a),
+                AgrupadorFiscalFichaService::domicilio($b),
+                $a.' / '.$b
+            );
+        }
+    }
+
+    public function test_no_fusiona_domicilios_con_diferencias_reales(): void
+    {
+        $casos = [
+            ['SAN MARTIN 2116 UNIDAD 5',
+             'SAN MARTIN 2118 UNIDAD 5'],
+
+            ['AMENABAR 2814 PISO 2',
+             'AMENABAR 2814 PISO 3'],
+
+
+
+
+
+
+
+
+
+            ['STO.TOME MANZ.1819 PARC.11-1',
+             'STO.TOME MANZ.1819 PARC.11-2'],
+
+            ['AV LUJAN 2947 PA CONTRAFRENTE',
+             'AV LUJAN 2947 PA DTO.1'],
+
+            ['AV LUJAN 2947 PA DTO.1',
+             'AV LUJAN 2947 PB DTO.1'],
+
+            ['AV LUJAN 2947 PA DTO.1',
+             'AV LUJAN 2947 PA DTO.2'],
+        ];
+
+        foreach ($casos as [$a,$b]) {
+            self::assertNotSame(
+                AgrupadorFiscalFichaService::domicilio($a),
+                AgrupadorFiscalFichaService::domicilio($b),
+                $a.' / '.$b
+            );
+        }
+    }
+
+    public function test_agrupa_tres_partidas_de_maidana_y_calvo(): void
+    {
+        $cuenta = '21030304909';
+
+        $ii = $this->fila('II','143043/0001',
+            'AV.LUJAN 2947 P.A.DPTO.1',null,$cuenta,'2');
+
+        $ss = $this->fila('SS','9374',
+            'AV.LUJAN 2947 P.AL.DPTO.1',null,$cuenta,'2');
+
+        $tm = $this->fila('TM','52455',
+            'AV.LUJAN 2947 P.A.DPTO.1',null,$cuenta,'2');
+
+        $g = $this->agrupar([
+            'II'=>[$ii],
+            'SS'=>[$ss],
+            'TM'=>[$tm],
+        ]);
+
+        self::assertCount(1,$g);
+        self::assertCount(3,$g->first());
+        self::assertSame(
+            'AVENIDA LUJAN 2947 PLANTA ALTA DTO 1',
+            json_decode($g->keys()->first(),true)[2]
+        );
+        self::assertNull(json_decode($g->keys()->first(),true)[1]);
+        self::assertNull($ii->inmueble_id);
+        self::assertNull($ss->inmueble_id);
+        self::assertNull($tm->inmueble_id);
+    }
+
+
+    public function test_equivalencias_confirmadas_manualmente(): void
+    {
+        $casos = [
+            ['4 DE ENERO 2850 P.5 DPTO.2 INT.',
+             '4 DE ENERO 2850 P.5 DTO.2'],
+
+            ['REP DE DIRIA 3718 P.2 DTO.6',
+             'REP DE SIRIA 3718 P.2 DTO.6'],
+
+            ['9 DE JULIO 1574 D.2 PB',
+             '9 DE JULIO 1574 PB.2'],
+
+            ['R. DE JANEIRO 1695',
+             'RIO DE JANEIRO 1695 P.A.'],
+
+            ['R. DE JANEIRO 1695 P.ALTA',
+             'RIO DE JANEIRO 1695 P.A.'],
+        ];
+
+        // El cuarto caso sin planta no debe equipararse
+        // automáticamente con una unidad de planta alta.
+        $casos[3][1] = 'RIO DE JANEIRO 1695';
+
+        foreach ($casos as [$a,$b]) {
+            self::assertSame(
+                AgrupadorFiscalFichaService::domicilio($a),
+                AgrupadorFiscalFichaService::domicilio($b),
+                $a.' / '.$b
+            );
+        }
+    }
+
+    public function test_equivalencias_manuales_no_se_generalizan(): void
+    {
+        foreach ([
+            ['OTRA CALLE 100 DTO.2 INT.',
+             'OTRA CALLE 100 DTO.2'],
+
+            ['RIO DE JANEIRO 1695',
+             'RIO DE JANEIRO 1695 P.A.'],
+
+            ['REP DE SIRIA 3718 P.2 DTO.6',
+             'REP DE SIRIA 3718 P.2 DTO.7'],
+
+            ['9 DE JULIO 1574 D.2 PB',
+             '9 DE JULIO 1574 D.3 PB'],
+        ] as [$a,$b]) {
+            self::assertNotSame(
+                AgrupadorFiscalFichaService::domicilio($a),
+                AgrupadorFiscalFichaService::domicilio($b)
+            );
+        }
+    }
+
 }

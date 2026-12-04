@@ -24,7 +24,70 @@ final class AgrupadorFiscalFichaService
         $s = preg_replace('/(?<=\d)\s+INT\.?$/', ' INTERNO', trim($s)) ?? $s;
         $s = preg_replace('/\b(?:STGO|STO|SANTIAGO)\s*\.?\s*DERQUI\b/', 'SANTIAGO DERQUI', $s) ?? $s;
         $s = preg_replace('/\bESQ\b\.?\s*/', 'ESQ ', $s) ?? $s;
-        return trim(preg_replace('/\s+/', ' ', $s) ?? $s);
+
+        // Normalizar denominaciones completas de vías.
+        $s = preg_replace('/^(?:AV|AVDA|AVENIDA)\b\.?\s*/', 'AVENIDA ', $s) ?? $s;
+        $s = preg_replace('/^(?:BV|BVD|BOULEVARD)\b\.?\s*/', 'BOULEVARD ', $s) ?? $s;
+        $s = preg_replace('/^(?:PJE|PASAJE)\b\.?\s*/', 'PASAJE ', $s) ?? $s;
+
+        // Separadores documentales delante de pisos y departamentos.
+        // No alterar guiones ni barras entre números.
+        $s = preg_replace('/(?<=\d)\s*[-,]\s*(?=(?:P(?:ISO)?\s*\.?\s*\d|DTO|DPTO)\b|DTO\d)/', ' ', $s) ?? $s;
+
+        // Pisos y departamentos después de la numeración del domicilio.
+        $s = preg_replace('/(?<=\d)\s+P\s*\.?\s*(\d+)\b/', ' PISO $1', $s) ?? $s;
+
+        // Separar DTO de su identificador, conservándolo íntegramente.
+        $s = preg_replace('/\bDTO\s*\.?\s*(?=\d|[A-Z]\b)/', 'DTO ', $s) ?? $s;
+
+        // Plantas: interpretar abreviaturas sólo después de una numeración.
+        $s = preg_replace('/(?<=\d)\s+P\s*\.?\s*A(?:L(?:TA)?)?\.?(?=\s|$)/', ' PLANTA ALTA', $s) ?? $s;
+        $s = preg_replace('/(?<=\d)\s+P\s*\.?\s*B(?:AJA)?\.?(?=\s|$)/', ' PLANTA BAJA', $s) ?? $s;
+
+        // Referencias complementarias.
+        $s = preg_replace('/\bFTE\.?$/', 'FRENTE', $s) ?? $s;
+        $s = preg_replace('/\bCONTRAFR\.?$/', 'CONTRAFRENTE', $s) ?? $s;
+
+        // Quitar únicamente separadores finales sin contenido.
+        $s = preg_replace('/\s*-\s*$/', '', $s) ?? $s;
+
+        $s = trim(preg_replace('/\s+/', ' ', $s) ?? $s);
+
+        return self::equivalenciasVerificadas($s);
+    }
+
+
+    /**
+     * Equivalencias documentales verificadas manualmente.
+     * No implican identidad física ni modifican datos originales.
+     */
+    private static function equivalenciasVerificadas(string $dom): string
+    {
+        $dom = preg_replace(
+            '/^REP(?: DE)? DIRIA 3718(?=\s|$)/',
+            'REP DE SIRIA 3718',
+            $dom
+        ) ?? $dom;
+
+        $dom = preg_replace(
+            '/^R DE JANEIRO 1695(?=\s|$)/',
+            'RIO DE JANEIRO 1695',
+            $dom
+        ) ?? $dom;
+
+        return match ($dom) {
+            '4 DE ENERO 2850 PISO 5 DTO 2 INT',
+            '4 DE ENERO 2850 PISO 5 DTO 2 INTERNO'
+                => '4 DE ENERO 2850 PISO 5 DTO 2',
+
+            '9 DE JULIO 1574 D.2 PB',
+            '9 DE JULIO 1574 D.2 PLANTA BAJA',
+            '9 DE JULIO 1574 PB.2',
+            '9 DE JULIO 1574 PLANTA BAJA DTO 2'
+                => '9 DE JULIO 1574 PLANTA BAJA DTO 2',
+
+            default => $dom,
+        };
     }
 
     /** Si existe una sola unidad explícita con ese código, admite su forma abreviada. */
@@ -37,7 +100,7 @@ final class AgrupadorFiscalFichaService
         return count($candidatas) === 1 ? $candidatas[0] : $dom;
     }
 
-    public function agrupar(Collection $partidas): Collection
+    public function agrupar(Collection $partidas, array $decisiones = []): Collection
     {
         $items = [];
         $unidades = [];
@@ -71,7 +134,12 @@ final class AgrupadorFiscalFichaService
         foreach ($partidas as $clave => $grupo) {
             [$r, $cuenta, $id, $dom, $conflicto, $doms] = $items[$clave];
             $dom = $dom ? self::equivalencia($dom, $unidades[$cuenta] ?? []) : null;
-            if ($id) {
+            $decision = $decisiones[$clave] ?? null;
+            if ($decision && !$id && !$conflicto) {
+                // Una decisión documental nunca cambia la fila ni adquiere un vínculo.
+                $key = json_encode(['manual', $cuenta, $decision['id'], $decision['decision'] === 'SEPARAR' ? $clave : null]);
+                $titulo = $decision['decision'] === 'COMPARTIR' ? $decision['domicilio'].' · Impuestos compartidos'.(isset($decision['unidad'])?' · Unidad: '.$decision['unidad']:'') : ($decision['decision'] === 'UNIFICAR' ? $decision['domicilio'] : ($dom ?? ($doms->implode(' / ') ?: 'Sin domicilio único').' · '.$r->tipo.' '.$r->partida));
+            } elseif ($id) {
                 $key = json_encode(['id', (string)$r->sucursal_cobol, (string)$id]);
                 $vinculada = $grupo->first(fn ($x) => (string)($x->inmueble_canonico_id ?? $x->inmueble_id) === (string)$id);
                 $titulo = $vinculada->domicilio_canonico ?? $vinculada->domicilio ?? 'Inmueble vinculado';

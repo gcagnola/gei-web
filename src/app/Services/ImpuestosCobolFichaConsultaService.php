@@ -90,6 +90,7 @@ final class ImpuestosCobolFichaConsultaService
                 ->whereIn('p.cuenta_propietario_cobol',array_keys($prop))
                 ->select('v.inmueble_id','i.domicilio','p.domicilio_fiscal','p.tipo','p.partida',
                     'p.sucursal_cobol','p.cuenta_propietario_cobol as cuenta',
+                    'p.cuenta_propietario_cobol as cuenta_propietario_fiscal','v.inmueble_id as vinculo_fiscal_global_id',
                     'f.codigo as fotografia','p.baja')
                 ->selectRaw('COALESCE(ic.id, i.id) as inmueble_canonico_id, COALESCE(ic.domicilio, i.domicilio) as domicilio_canonico')
                 ->selectRaw("'PROPIETARIO' as rol")
@@ -170,7 +171,8 @@ final class ImpuestosCobolFichaConsultaService
                 'd.id as distribucion_id','n.id as novedad_id','n.importe','n.cuota',
                 'n.fecha_vencimiento_cobol','n.fecha_desde_cobol','n.fecha_hasta_cobol',
                 'o.direccion_finca as domicilio_inquilino','o.estado_origen as estado_inquilino',
-                'ct.fecha_juicio as fecha_juicio_inquilino','o.cuenta_propietario as cuenta_propietario_inquilino')
+                'ct.fecha_juicio as fecha_juicio_inquilino','o.cuenta_propietario as cuenta_propietario_inquilino',
+                'p.cuenta_propietario_cobol as cuenta_propietario_fiscal','v.inmueble_id as vinculo_fiscal_global_id')
             ->selectRaw("NULLIF(TRIM(co.datos_origen->>'nombre'), '') as nombre_inquilino")
             ->selectRaw('? as via_consulta', [$via]);
 
