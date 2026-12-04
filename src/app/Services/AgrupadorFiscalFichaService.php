@@ -17,6 +17,11 @@ final class AgrupadorFiscalFichaService
         $s = preg_replace('/^1\s*(?:RO|ERO)\s*\.?\s*(?:DE\s+)?MAYO\b/', '1RO DE MAYO', $s) ?? $s;
         $s = preg_replace('/\b(?:UNID|UNIDAD)\b\.?/', 'UNIDAD', $s) ?? $s;
         $s = preg_replace('/\b(?:DTO|DPTO|DEPTO|DEPARTAMENTO)\b\.?/', 'DTO', $s) ?? $s;
+
+        // Equivalencias documentales de departamentos internos.
+        // No eliminar números, letras ni otras identificaciones de unidad.
+        $s = preg_replace('/\bDTO\s+(?:INTERNO|INT)\b\.?/', 'INTERNO', $s) ?? $s;
+        $s = preg_replace('/(?<=\d)\s+INT\.?$/', ' INTERNO', trim($s)) ?? $s;
         $s = preg_replace('/\b(?:STGO|STO|SANTIAGO)\s*\.?\s*DERQUI\b/', 'SANTIAGO DERQUI', $s) ?? $s;
         $s = preg_replace('/\bESQ\b\.?\s*/', 'ESQ ', $s) ?? $s;
         return trim(preg_replace('/\s+/', ' ', $s) ?? $s);
