@@ -573,11 +573,29 @@ final class ClienteMaestroController extends Controller
         $historialCobolDesde = null;
         $saldosInicialesHistorial = collect(); // GEI_HISTORIAL_SALDO_INICIAL_20261106
 
+        // GEI_IG_AUTONOMO_FICHA: documentación independiente de COBOL.
+        $comparacionImpuestos = null;
+        $impuestosAutonomosPorLiquidacion = collect();
+        $impuestosAutonomosSinLiquidacion = collect();
+
         // Documentación operativa: no depende de que exista un snapshot Core.
         // Se consultan exclusivamente las cuentas COBOL del cliente y sede visibles.
         if (in_array($tab, ['liquidaciones', 'impuestos'], true)) {
             $cuentasProp = $cuentas->where('rol', 'PROPIETARIO')->pluck('cuenta')->unique()->values()->all();
             $actividad = $documentos->liquidaciones($cuentasProp, $mes, $tab === 'impuestos');
+
+            $consultaAutonoma = app(
+                \App\Services\ImpuestosGarantizadosConsultaService::class
+            );
+
+            if (
+                $tab === 'impuestos'
+                && $consultaAutonoma->puedeConsultar($request->user())
+            ) {
+                $comparacionImpuestos = app(
+                    \App\Services\ImpuestosGarantizadosComparacionService::class
+                )->comparar($cuentasProp, $mes, $actividad);
+            }
         } elseif ($tab === 'facturas') {
             $actividad = $documentos->comprobantes($cuentas->pluck('cuenta')->unique()->values()->all(), $mes);
         }
@@ -688,6 +706,9 @@ final class ClienteMaestroController extends Controller
             'tab' => $tab,
             'mes' => $mes,
             'actividad' => $actividad,
+            'comparacionImpuestos' => $comparacionImpuestos,
+            'impuestosAutonomosPorLiquidacion' => $impuestosAutonomosPorLiquidacion,
+            'impuestosAutonomosSinLiquidacion' => $impuestosAutonomosSinLiquidacion,
             'fechaDesdeHistorial' => $fechaDesdeHistorial,
             'historialCobolDesde' => $historialCobolDesde,
             'saldosInicialesHistorial' => $saldosInicialesHistorial,
@@ -898,6 +919,110 @@ final class ClienteMaestroController extends Controller
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /** GEI_IG_AUTONOMO: consulta interna, autorizada por cuenta COBOL. */
+    public function pdfImpuestoAutonomo(
+        Request $request,
+        \App\Services\ImpuestosGarantizadosConsultaService $servicio,
+        int $cliente,
+        int $pdf
+    ): BinaryFileResponse {
+        abort_unless(
+            $servicio->puedeConsultar($request->user()),
+            403
+        );
+
+        $doc = $servicio->buscarPdf($pdf);
+
+        abort_if($doc === null, 404);
+
+        $this->cuentaAutorizada(
+            $request,
+            $cliente,
+            $doc->cuenta,
+            'PROPIETARIO'
+        );
+
+        $ruta = $servicio->rutaVerificada($doc);
+
+        abort_if($ruta === null, 404);
+
+        return response()->file($ruta, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' =>
+                'inline; filename="'.basename($ruta).'"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function pdfImpuestoReconstruido(
+        Request $request,
+        \App\Services\ImpuestosGarantizadosConsultaService $permiso,
+        \App\Services\ImpuestosGarantizadosReconstruccionService $servicio,
+        int $cliente,
+        int $documento
+    ): BinaryFileResponse {
+        abort_unless(
+            $permiso->puedeConsultar($request->user()),
+            403
+        );
+
+        $doc = $servicio->buscar($documento);
+
+        abort_if($doc === null, 404);
+
+        $this->cuentaAutorizada(
+            $request,
+            $cliente,
+            $doc->cuenta,
+            'PROPIETARIO'
+        );
+
+        $ruta = $servicio->rutaVerificada($doc);
+
+        abort_if($ruta === null, 404);
+
+        return response()->file($ruta, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' =>
+                'inline; filename="'.basename($ruta).'"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function pdfDailocComparacion(
+        Request $request,
+        \App\Services\ImpuestosGarantizadosConsultaService $permiso,
+        \App\Services\ImpuestosGarantizadosComparacionService $comparacion,
+        int $cliente,
+        string $periodo,
+        string $cuenta
+    ): StreamedResponse {
+        abort_unless($permiso->puedeConsultar($request->user()), 403);
+
+        $this->cuentaAutorizada(
+            $request, $cliente, $cuenta, 'PROPIETARIO'
+        );
+
+        $documento = $comparacion
+            ->dailocPorCuentas([$cuenta], $periodo)
+            ->get($cuenta);
+
+        abort_if($documento === null, 404);
+
+        return Storage::disk('liquidaciones')->response(
+            $documento->ruta,
+            basename($documento->ruta),
+            [
+                'Content-Type' => 'application/pdf',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+            ],
+            'inline'
+        );
     }
 
     public function pdfLiquidacion(

@@ -84,9 +84,9 @@ final class InmuebleImpuestosController extends Controller
             ->whereIn('s.id', $servicios->pluck('id'))
             ->select('b.*', 's.identificador_externo')->selectRaw("COALESCE(cat.nombre,p.nombre,s.tipo_cobol) as prestador_nombre")
             ->orderByDesc('b.periodo')->orderByDesc('b.id')->get();
-        // GEI_FISCAL_COBOL_V4: solamente información fiscal corroborada, sin boletas operativas.
+        // Consulta fiscal documental y física, sin ampliar acceso a boletas operativas.
         $datosCobol = app(\App\Services\ImpuestosCobolFichaConsultaService::class)
-            ->paraInmueble($inmueble);
+            ->paraInmueble($inmueble, $sedesFiscales->all());
         foreach ($datosCobol as $k => $filas) {
             $datosCobol[$k] = $filas->filter(fn($r)=>$sedesFiscales->contains((string)$r->sucursal_cobol))->values();
         }
@@ -150,7 +150,8 @@ final class InmuebleImpuestosController extends Controller
 
     public function guardarBoleta(Request $request, int $inmueble): RedirectResponse
     {
-        abort_unless(config('fiscal.operaciones_autonomas', false), 403, 'Operaciones fiscales autónomas deshabilitadas.');
+        abort_unless(config('fiscal.operaciones_autonomas', false)
+            || config('fiscal.impuestos_garantizados_autonomos', false), 403, 'Carga documental de boletas deshabilitada.');
         [, $sede, $usuario] = $this->autorizado($request, $inmueble);
         $this->puedeEditar();
         $seleccion = $request->validate(['servicio_id' => ['required', 'integer']]);
@@ -176,7 +177,8 @@ final class InmuebleImpuestosController extends Controller
 
     public function guardarBoletaFiscal(Request $request, int $servicio): RedirectResponse
     {
-        abort_unless(config('fiscal.operaciones_autonomas', false), 403, 'Operaciones fiscales autónomas deshabilitadas.');
+        abort_unless(config('fiscal.operaciones_autonomas', false)
+            || config('fiscal.impuestos_garantizados_autonomos', false), 403, 'Carga documental de boletas deshabilitada.');
         $usuario = $this->autorizadoInventario($request);
         $fila = DB::table('inmuebles_servicios')->where('id',$servicio)->first();
         abort_if($fila === null, 404);

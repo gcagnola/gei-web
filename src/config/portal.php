@@ -14,6 +14,7 @@ return [
     ],
 
     'funcionalidades' => [
+        'impuestos' => (bool) env('PORTAL_IMPUESTOS_ENABLED', true),
         'recibos' => (bool) env('PORTAL_RECIBOS_ENABLED', false),
         // Cuentas COBOL: cerrado por defecto hasta conciliación financiera.
         'cuenta_corriente' => (bool) env('PORTAL_CUENTA_CORRIENTE_ENABLED', false),

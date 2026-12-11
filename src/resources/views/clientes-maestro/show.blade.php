@@ -666,11 +666,13 @@
                         </div>
                     </details>
                 </div>
+            @elseif($tab === 'impuestos' && $comparacionImpuestos !== null)
+                @include('clientes-maestro.partials.impuestos-comparacion')
             @elseif($tab === 'liquidaciones' || $tab === 'impuestos')
                 <div class="table-responsive"><table class="table table-hover align-middle mb-0">
                     <thead class="table-light"><tr><th>Período</th><th>Cuenta COBOL</th><th>Nº</th><th>Propietario</th><th class="text-end">Total</th><th>Documento</th></tr></thead>
                     <tbody>
-                        @forelse($actividad as $liq)
+                        @foreach($actividad as $liq)
                             <tr>
                                 <td>{{ substr($liq->periodo,4,2) }}-{{ substr($liq->periodo,0,4) }}</td>
                                 <td class="fw-semibold">{{ $formatearCuentaCobol($liq->cuenta) }}</td>
@@ -686,11 +688,41 @@
                                     @else
                                         <span class="text-muted small">Sin PDF disponible</span>
                                     @endif
+
+                                    @if($tab === 'impuestos')
+                                        @include('clientes-maestro.partials.impuestos-autonomos', [
+                                            'pdfsAutonomos' => $impuestosAutonomosPorLiquidacion->get($liq->id, collect()),
+                                        ])
+                                    @endif
                                 </td>
                             </tr>
-                        @empty
+                        @endforeach
+
+                        @if($tab === 'impuestos')
+                            @foreach($impuestosAutonomosSinLiquidacion as $auto)
+                                <tr>
+                                    <td>{{ substr($auto->periodo,4,2) }}-{{ substr($auto->periodo,0,4) }}</td>
+                                    <td class="fw-semibold">{{ $formatearCuentaCobol($auto->cuenta) }}</td>
+                                    <td>
+                                        {{ sprintf('IG-%08d', $auto->numero_comprobante) }}
+                                    </td>
+                                    <td>{{ $auto->propietario }}</td>
+                                    <td class="text-end">
+                                        {{ $pesos($auto->total_propietario) }}
+                                        <div class="small text-muted">A cargo del propietario</div>
+                                    </td>
+                                    <td>
+                                        @include('clientes-maestro.partials.impuestos-autonomos', [
+                                            'pdfsAutonomos' => collect([$auto]),
+                                        ])
+                                    </td>
+                                </tr>
+                            @endforeach
+                        @endif
+
+                        @if($actividad->isEmpty() && ($tab !== 'impuestos' || $impuestosAutonomosSinLiquidacion->isEmpty()))
                             <tr><td colspan="6" class="text-center text-muted py-4">Sin registros para las cuentas autorizadas en el mes elegido.</td></tr>
-                        @endforelse
+                        @endif
                     </tbody>
                 </table></div>
             @elseif($tab === 'facturas')

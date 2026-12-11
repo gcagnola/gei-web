@@ -10,7 +10,7 @@
         </div>
         <a class="btn btn-outline-secondary btn-sm" href="{{ url('/archivo/inmuebles') }}?seleccionar={{ $detalle->id }}&amp;sede={{ $sede }}&amp;estado=TODOS">Volver al inmueble</a>
     </div>
-    <div class="alert alert-info py-2">Consulta de partidas con vínculo físico registrado y documentos manuales. Para las demás partidas, consultar las fichas por cuenta COBOL. Consulta de solo lectura durante la convivencia con COBOL.</div>
+    <div class="alert alert-info py-2">Consulta de partidas con vínculo físico o asociadas documentalmente por cuenta COBOL. La asociación documental no confirma identidad física ni habilita operaciones sobre boletas. Consulta de solo lectura durante la convivencia con COBOL.</div>
     @if(session('success')) <div class="alert alert-success">{{ session('success') }}</div> @endif
     @if($errors->any())
         <div class="alert alert-danger"><strong>Revisá los datos:</strong><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>

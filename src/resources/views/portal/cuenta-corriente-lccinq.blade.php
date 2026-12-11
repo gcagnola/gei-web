@@ -25,7 +25,24 @@
     </form>
     @if($seleccionada && $seleccionada['rol'] === 'INQUILINO')
         {{-- GEI_PORTAL_CTACTE_LIBRO_20261110 --}}
-        @include('portal.partials.cuenta-corriente-libro')
+        @include('cuentas-corrientes.partials.lccinq')
+
+        <details class="border rounded mt-3"
+                 id="gei-historial-gimb68"
+                 @if(request()->has('mes') || request()->has('fecha_desde_historial') || request()->has('pagina_historial')) open @endif>
+            <summary class="p-3 fw-semibold bg-light" style="cursor:pointer">
+                Historial de cuenta corriente
+            </summary>
+            <div class="p-3">
+                @include('clientes-maestro.partials.historial-cuenta-desde', [
+                    'historialAction' => request()->url(),
+                    'historialQuery' => [
+                        'seleccion' => $seleccionada['rol'].'|'.$seleccionada['cuenta'],
+                    ],
+                    'historialIncluirTab' => false,
+                ])
+            </div>
+        </details>
     @endif
 @endif
 @endsection

@@ -1,17 +1,21 @@
 {{-- Historial del libro COBOL: consulta desde una fecha, sin saldos ni intereses. --}}
 @php
     $moneyHist = static fn (int $cent): string => ($cent < 0 ? '-$ ' : '$ ').number_format(abs($cent) / 100, 2, ',', '.');
-    $queryHist = request()->query();
+    $queryHist = $historialQuery ?? request()->query();
+    $accionHistorial = $historialAction ?? route('clientes-maestro.show', ['cliente' => $operativo->id]);
+    $incluirTabHistorial = $historialIncluirTab ?? true;
     $omitirHist = ['mes', 'fecha_desde_historial', 'pagina_historial', 'page', 'tab', 'fecha_lccinq', 'fecha_calculo'];
 @endphp
 <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
-    <form method="GET" action="{{ route('clientes-maestro.show', ['cliente' => $operativo->id]) }}" class="d-flex flex-wrap align-items-end gap-2">
+    <form method="GET" action="{{ $accionHistorial }}" class="d-flex flex-wrap align-items-end gap-2">
         @foreach($queryHist as $kHist => $vHist)
             @if(!in_array($kHist, $omitirHist, true) && is_scalar($vHist))
                 <input type="hidden" name="{{ $kHist }}" value="{{ $vHist }}">
             @endif
         @endforeach
-        <input type="hidden" name="tab" value="cuenta-corriente">
+        @if($incluirTabHistorial)
+            <input type="hidden" name="tab" value="cuenta-corriente">
+        @endif
         <div>
             <label class="form-label mb-1" for="gei-historial-mes">Mes/año</label>
             <select id="gei-historial-mes" name="mes" class="form-select form-select-sm">
@@ -23,13 +27,15 @@
         </div>
         <button class="btn btn-sm btn-outline-primary" type="submit">Desde el mes</button>
     </form>
-    <form method="GET" action="{{ route('clientes-maestro.show', ['cliente' => $operativo->id]) }}" class="d-flex flex-wrap align-items-end gap-2">
+    <form method="GET" action="{{ $accionHistorial }}" class="d-flex flex-wrap align-items-end gap-2">
         @foreach($queryHist as $kHist => $vHist)
             @if(!in_array($kHist, $omitirHist, true) && is_scalar($vHist))
                 <input type="hidden" name="{{ $kHist }}" value="{{ $vHist }}">
             @endif
         @endforeach
-        <input type="hidden" name="tab" value="cuenta-corriente">
+        @if($incluirTabHistorial)
+            <input type="hidden" name="tab" value="cuenta-corriente">
+        @endif
         <div>
             <label class="form-label mb-1" for="gei-historial-desde">Fecha individual (desde)</label>
             <input id="gei-historial-desde" type="date" name="fecha_desde_historial"

@@ -15,7 +15,8 @@ final class DepuradorFiscalCobolService
             default => throw new RuntimeException('Origen fiscal no autorizado: '.$origen),
         };
         $codigo = (string) ($data['foto']['codigo'] ?? '');
-        if (!str_starts_with($codigo, substr($origen, -2).'_DIARIO_')) {
+        if (!str_starts_with($codigo, substr($origen, -2).'_DIARIO_')
+            && !preg_match('/^'.substr($origen, -2).'_HISTORICO_[a-f0-9]{16}$/D', $codigo)) {
             throw new RuntimeException('Código y origen fiscal inconsistentes.');
         }
         $clave = static fn(array $r): string => json_encode([(string)$r['tipo'], (string)$r['partida'], (string)$r['sucursal_cobol']], JSON_THROW_ON_ERROR);

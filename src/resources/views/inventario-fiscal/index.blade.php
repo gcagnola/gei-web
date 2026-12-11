@@ -65,7 +65,7 @@
                 @include('inventario-fiscal.partials.pagos-boleta', ['b'=>$b,'s'=>$s,'pagos'=>$pagosPorBoleta->get($b->id,collect())])
             </div>@endforeach
             </details>
-            @if(config('fiscal.operaciones_autonomas',false))
+            @if(config('fiscal.operaciones_autonomas',false) || config('fiscal.impuestos_garantizados_autonomos',false))
             <details class="mt-2"><summary>Cargar boleta</summary>
                 <form method="POST" class="mt-2" enctype="multipart/form-data" action="{{ route('inmuebles.impuestos.inventario.boletas.store',['servicio'=>$s->id]) }}">
                     @csrf

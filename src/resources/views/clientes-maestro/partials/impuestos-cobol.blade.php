@@ -8,6 +8,9 @@
         $cuentas, $filtroRol ?? 'TODOS', $prefijosVisibles ?? []
     );
 
+    $historialComun = app(\App\Services\HistorialPartidaFiscalService::class)->paraPartidas(
+        $registros, $registros->filter(fn($r)=>$r->novedad_id !== null)
+    );
     $gruposFiscales = $registros->groupBy(
         fn($r) => implode('|', [
             $r->rol, $r->cuenta, $r->tipo,
@@ -74,10 +77,11 @@
             Inventario fiscal recuperado de COBOL.
             Incluye partidas garantizadas, no garantizadas,
             históricas y sin vínculo físico complementario.
-            Los importes son nominales y no acreditan deuda ni pago.
+            Histórico nominal desde junio de 2026 (NOVPART y DAILOC). No acredita deuda, pago ni responsabilidad histórica del cliente.
             Las boletas se muestran una sola vez por servicio y no acreditan responsabilidad, deuda ni pago del cliente.
             Los porcentajes de IMPACAR corresponden al inquilino identificado, no al propietario.
             El domicilio y estado del inquilino corresponden al maestro COBOL importado disponible, no necesariamente al momento de cada fotografía.
+            Para la agrupación del inquilino se utiliza el domicilio de su cuenta IMPACAR según INQUILINO cuando está disponible; el domicilio fiscal original se conserva en antecedentes.
         </p>
 
         @if($puedeConsultarAgendaFiscal)
@@ -186,10 +190,7 @@
                             @empty <span class="text-muted">Sin distribución de inquilinos visible</span> @endforelse
                         </td>
                         <td>
-                            @forelse($grupo->filter(fn($v)=>$v->novedad_id)->unique('novedad_id') as $n)
-                                <div>$ {{ number_format((float)$n->importe,2,',','.') }} · {{ $fechaFiscal($n->fecha_vencimiento_cobol) }}</div>
-                                <small class="text-muted">Cuota {{ $n->cuota }} · antecedente, no sumar</small>
-                            @empty <span class="text-muted">Sin importe informado</span> @endforelse
+                            @include('fiscal.partials.historial-nominal', ['historialPartida'=>$historialComun->get(\App\Services\HistorialPartidaFiscalService::clave($r),collect()), 'verDistribucionDailoc'=>$r->rol === 'PROPIETARIO', 'cuentaDailoc'=>$r->cuenta])
                         </td>
                         <td>
                             <details>
@@ -241,7 +242,7 @@
                                             </div>
                                         @endif
 
-                                        @if($foto->novedad_id)
+                                        @if($foto->novedad_id && \App\Services\HistorialPartidaFiscalService::novpartVisible($foto))
                                             <div>
                                                 Importe nominal:
                                                 <strong>
@@ -264,7 +265,7 @@
                                             </div>
                                         @else
                                             <div class="text-muted">
-                                                Sin importe informado (NOVPART)
+                                                Sin novedad visible desde junio de 2026
                                             </div>
                                         @endif
                                     </div>

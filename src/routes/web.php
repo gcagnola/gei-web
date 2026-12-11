@@ -107,6 +107,12 @@ Route::prefix('autogestion')->name('portal.')->group(function (): void {
             ->whereNumber('liquidacion')
             ->name('liquidaciones-propietario.ver');
 
+        Route::get('/impuestos-servicios', [\App\Http\Controllers\PortalImpuestosController::class, 'index'])
+            ->middleware(VerificarFuncionalidadPortal::class.':impuestos')->name('impuestos-servicios.index');
+        Route::get('/impuestos-servicios/boletas/{boleta}/ver', [\App\Http\Controllers\PortalImpuestosController::class, 'ver'])
+            ->middleware(VerificarFuncionalidadPortal::class.':impuestos')
+            ->whereNumber('boleta')->name('impuestos-servicios.ver');
+
         Route::get('/impuestos-garantizados', [PortalDocumentosController::class, 'impuestosGarantizados'])->name('impuestos-garantizados.index');
         Route::get('/impuestos-garantizados/{liquidacion}/ver', [PortalDocumentosController::class, 'verImpuestosGarantizados'])
             ->whereNumber('liquidacion')
@@ -130,7 +136,8 @@ Route::prefix('autogestion')->name('portal.')->group(function (): void {
                 ->whereNumber('transferencia')->whereNumber('archivo')->name('transferencias.archivo');
         });
 
-        Route::post('/logout', [PortalAuthController::class, 'salir'])->name('logout');
+
+    Route::post('/logout', [PortalAuthController::class, 'salir'])->name('logout');
     });
 });
 
@@ -268,6 +275,28 @@ Route::middleware('auth')->group(function () {
         [ClienteMaestroController::class, 'pdfContratoDocumental'])
         ->whereNumber('cliente')->whereNumber('documento')
         ->name('clientes-maestro.contrato-documental.pdf');
+    // GEI_IG_AUTONOMO: simulacion documental exclusivamente interna.
+    Route::get('/archivo/clientes-maestro/{cliente}/impuestos-autonomos/{pdf}/pdf',
+        [ClienteMaestroController::class, 'pdfImpuestoAutonomo'])
+        ->whereNumber('cliente')->whereNumber('pdf')
+        ->middleware('auth')
+        ->name('clientes-maestro.impuestos-autonomos.pdf');
+
+    Route::get('/archivo/clientes-maestro/{cliente}/impuestos-reconstruidos/{documento}/pdf',
+        [ClienteMaestroController::class, 'pdfImpuestoReconstruido'])
+        ->whereNumber('cliente')
+        ->whereNumber('documento')
+        ->middleware('auth')
+        ->name('clientes-maestro.impuestos-reconstruidos.pdf');
+
+    Route::get('/archivo/clientes-maestro/{cliente}/impuestos-dailoc/{periodo}/{cuenta}/pdf',
+        [ClienteMaestroController::class, 'pdfDailocComparacion'])
+        ->whereNumber('cliente')
+        ->where('periodo', '(19|20)[0-9]{2}(0[1-9]|1[0-2])')
+        ->where('cuenta', '(1202|2202)[0-9]{7}')
+        ->middleware('auth')
+        ->name('clientes-maestro.impuestos-dailoc.pdf');
+
     Route::get('/archivo/clientes-maestro/{cliente}/liquidaciones/{liquidacion}/{tipo}/pdf',
         [ClienteMaestroController::class, 'pdfLiquidacion'])
         ->whereNumber('cliente')->whereNumber('liquidacion')

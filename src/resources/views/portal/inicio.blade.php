@@ -24,6 +24,9 @@
         @if (config('portal.funcionalidades.recibos', false))
             <a href="{{ route('portal.recibos.index') }}" class="btn btn-outline-primary">Recibos</a>
         @endif
+        @if(config('portal.funcionalidades.impuestos', false) && $cliente->roles->contains('codigo', 'INQUILINO'))
+            <a href="{{ route('portal.impuestos-servicios.index') }}" class="btn btn-outline-primary" onclick="window.geiPageLoading?.show()">Impuestos y servicios</a>
+        @endif
         @if($cliente->roles->contains('codigo', 'PROPIETARIO'))
             <a href="{{ route('portal.liquidaciones-propietario.index') }}" class="btn btn-outline-primary">Liquidaciones propietario</a>
             @if($tieneImpuestos)

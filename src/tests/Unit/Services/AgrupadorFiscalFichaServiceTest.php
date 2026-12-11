@@ -329,4 +329,52 @@ final class AgrupadorFiscalFichaServiceTest extends TestCase
         }
     }
 
+
+    public function test_cuenta_inquilino_exacta_prioriza_su_domicilio_sin_unificar_partidas_fisicamente(): void
+    {
+        $grupos = [];
+        foreach ([
+            ['SS','66310/12'], ['SS','66310/13'], ['II','102351/0051'],
+            ['II','102351/0052'], ['TM','130200'], ['TM','130201'],
+        ] as [$tipo,$partida]) {
+            $r = $this->fila($tipo,$partida,'AV.FREYRE 2349 COCH.1 2 Y 3',null,'11032316203');
+            $r->cuenta_inquilino_cobol = $r->cuenta;
+            $r->domicilio_fiscal = 'AVDA FREYRE 2353';
+            $grupos[$partida] = [$r];
+        }
+        foreach ([['SS','66310/01'],['II','102351/0035'],['TM','130189']] as [$tipo,$partida]) {
+            $r = $this->fila($tipo,$partida,'AVDA FREYRE 2353',9711,'11032290510');
+            $r->cuenta_inquilino_cobol = $r->cuenta;
+            $r->domicilio_fiscal = 'AVDA FREYRE 2353';
+            $grupos[$partida] = [$r];
+        }
+        $g = $this->agrupar($grupos);
+        self::assertCount(2,$g);
+        $cocheras = $g->keys()->first(fn($k)=>str_contains($k,'2349'));
+        $local = $g->keys()->first(fn($k)=>str_contains($k,'2353'));
+        self::assertNotNull($cocheras);
+        self::assertNotNull($local);
+        self::assertCount(6,$g->get($cocheras));
+        self::assertCount(3,$g->get($local));
+        self::assertNull(json_decode($cocheras,true)[1]);
+        self::assertSame(9711,json_decode($local,true)[1]);
+        foreach ($g->get($cocheras) as $filas) {
+            self::assertNull($filas->first()->inmueble_id);
+            self::assertSame('AVDA FREYRE 2353',$filas->first()->domicilio_fiscal);
+        }
+    }
+
+    public function test_no_prioriza_domicilio_de_otro_inquilino_ni_cambia_criterio_propietario(): void
+    {
+        $r = $this->fila('TM','1','CALLE 200',null,'11032316203');
+        $r->cuenta_inquilino_cobol = '11032290510';
+        $r->domicilio_fiscal = 'CALLE 100';
+        $p = clone $r;
+        $p->rol = 'PROPIETARIO';
+        $p->cuenta = '12020841104';
+        $g = $this->agrupar(['INQ'=>[$r],'PROP'=>[$p]]);
+        self::assertCount(2,$g);
+        foreach ($g->keys() as $k) self::assertSame('CALLE 100',json_decode($k,true)[2]);
+    }
+
 }

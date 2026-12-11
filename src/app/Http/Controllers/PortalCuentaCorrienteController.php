@@ -16,6 +16,9 @@ final class PortalCuentaCorrienteController extends Controller
             'seleccion' => ['nullable', 'string', 'max:30'],
             'periodo' => ['nullable', 'regex:/^(19|20)[0-9]{2}(0[1-9]|1[0-2])$/'],
             'page' => ['nullable', 'integer', 'min:1'],
+            'pagina_historial' => ['nullable', 'integer', 'min:1'],
+            'mes' => ['nullable', 'regex:/^(19|20)[0-9]{2}(0[1-9]|1[0-2])$/'],
+            'fecha_desde_historial' => ['nullable', 'date_format:Y-m-d', 'regex:/^(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}$/'],
         ]);
 
         $portalUsuario = Auth::guard('portal')->user();
@@ -171,6 +174,55 @@ final class PortalCuentaCorrienteController extends Controller
                     === \App\Services\CuentaCorrienteLccinqCompartidaService::centavos($saldoContable->haber_mes);
         }
 
+        // GEI_CTACTE_HISTORIAL_COMPARTIDO_ADMIN_PORTAL
+        // Reutilizar el historial de Administracion exclusivamente
+        // para la cuenta previamente autorizada del portal.
+        $historialCobolDesde = null;
+        $saldosInicialesHistorial = collect();
+
+        $mesHistorial = (string) (
+            $datos['mes'] ?? str_replace('-', '', substr($fechaCalculo, 0, 7))
+        );
+
+        $mesActualHistorial = str_replace('-', '', substr($fechaCalculo, 0, 7));
+
+        if ($mesHistorial > $mesActualHistorial) {
+            $mesHistorial = $mesActualHistorial;
+        }
+
+        $fechaDesdeHistorial = (string) (
+            $datos['fecha_desde_historial']
+            ?? substr($mesHistorial, 0, 4).'-'.substr($mesHistorial, 4, 2).'-01'
+        );
+
+        abort_unless($fechaDesdeHistorial <= $fechaCalculo, 422);
+
+        $mesHistorial = str_replace('-', '', substr($fechaDesdeHistorial, 0, 7));
+
+        if ($seleccionada !== null && $seleccionada['rol'] === 'INQUILINO') {
+            $cuentasHistorial = collect([(object) [
+                'rol' => $seleccionada['rol'],
+                'cuenta' => $seleccionada['cuenta'],
+            ]]);
+
+            $servicioHistorial = app(
+                \App\Services\CuentaCorrienteHistorialDesdeService::class
+            );
+
+            $historialCobolDesde = $servicioHistorial
+                ->consultar($cuentasHistorial, $fechaDesdeHistorial);
+
+            $historialCobolDesde
+                ->withPath($request->url())
+                ->appends([
+                    'seleccion' => $seleccionada['rol'].'|'.$seleccionada['cuenta'],
+                    'fecha_desde_historial' => $fechaDesdeHistorial,
+                ]);
+
+            $saldosInicialesHistorial = $servicioHistorial
+                ->saldosIniciales($cuentasHistorial, $fechaDesdeHistorial);
+        }
+
         return view($seleccionada !== null && $seleccionada['rol'] === 'INQUILINO'
             ? 'portal.cuenta-corriente-lccinq' : 'portal.cuenta-corriente', [
             'portalUsuario' => $portalUsuario,
@@ -187,6 +239,12 @@ final class PortalCuentaCorrienteController extends Controller
             'saldoContable' => $saldoContable,
             'movimientosLibro' => $movimientosLibro,
             'libroConciliado' => $libroConciliado,
+            'mes' => $mesHistorial,
+            'fechaDesdeHistorial' => $fechaDesdeHistorial,
+            'historialCobolDesde' => $historialCobolDesde,
+            'saldosInicialesHistorial' => $saldosInicialesHistorial,
+            'formatearCuentaCobol' => static fn (string $cuenta): string =>
+                substr($cuenta, 0, 4).'/'.substr($cuenta, 4, 5).'/'.substr($cuenta, 9, 2),
         ]);
     }
     /**

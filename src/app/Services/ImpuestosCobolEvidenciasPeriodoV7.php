@@ -24,7 +24,7 @@ final class ImpuestosCobolEvidenciasPeriodoV7
     }
 
     /** Solo cuentas de roles visibles en la ficha autorizada del cliente. */
-    public function paraCuentas(iterable $cuentas, string $filtroRol = 'TODOS'): Collection
+    public function paraCuentas(iterable $cuentas, string $filtroRol = 'TODOS', ?string $desdeVencimiento = null): Collection
     {
         $prop = []; $inq = [];
         foreach ($cuentas as $cuenta) {
@@ -47,11 +47,17 @@ final class ImpuestosCobolEvidenciasPeriodoV7
         if ($inq !== [] && $rol !== 'PROPIETARIO') {
             // NO atribuir a inquilinos 43+3 novedades sin correspondencia
             // contractual verificada con vigencia y misma fotografía.
-            $rows = $rows->concat($this->base()
+            $consulta = $this->base()
                 ->where('e.estado_conciliacion', 'EVIDENCIA_CONTRACTUAL_CONCORDANTE')
                 ->whereIn('e.cuenta_inquilino_contrato', array_keys($inq))
                 ->selectRaw("'INQUILINO' as rol_consulta")
-                ->orderByDesc('e.periodo_desde')->limit(350)->get());
+                ->orderByDesc('e.periodo_desde');
+            if ($desdeVencimiento !== null) {
+                $consulta->where('e.vencimiento', '>=', $desdeVencimiento);
+            } else {
+                $consulta->limit(350);
+            }
+            $rows = $rows->concat($consulta->get());
         }
         return $this->conDestinos($rows->unique(fn(object $e): string => $e->novedad_id.'|'.$e->rol_consulta)
             ->sortByDesc('periodo_desde')->values());

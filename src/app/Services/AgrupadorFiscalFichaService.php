@@ -108,8 +108,18 @@ final class AgrupadorFiscalFichaService
             $r = $grupo->first();
             $cuenta = $r->rol.'|'.$r->cuenta.'|'.$r->sucursal_cobol;
             $ids = $grupo->map(fn ($x) => $x->inmueble_canonico_id ?? $x->inmueble_id)->filter()->unique();
-            $doms = $grupo->map(fn ($x) => ($x->domicilio_fiscal ?? null) ?: ($x->domicilio_inquilino ?? null))
-                ->filter()->map(fn ($d) => self::domicilio($d))->filter()->unique()->values();
+            // Para el inquilino la distribución IMPACAR identifica la cuenta
+            // exacta: su domicilio de INQUILINO es el contexto de presentación,
+            // no una afirmación de identidad física de la partida.
+            // En el propietario se conserva el criterio documental de MAEPART.
+            $doms = $grupo->map(function ($x) {
+                if ($x->rol === 'INQUILINO'
+                    && (string)($x->cuenta_inquilino_cobol ?? '') === (string)$x->cuenta
+                    && trim((string)($x->domicilio_inquilino ?? '')) !== '') {
+                    return $x->domicilio_inquilino;
+                }
+                return ($x->domicilio_fiscal ?? null) ?: ($x->domicilio_inquilino ?? null);
+            })->filter()->map(fn ($d) => self::domicilio($d))->filter()->unique()->values();
             $id = $ids->count() === 1 ? $ids->first() : null;
             $dom = $doms->count() === 1 ? $doms->first() : null;
             $items[$clave] = [$r, $cuenta, $id, $dom, $ids->count() > 1, $doms];

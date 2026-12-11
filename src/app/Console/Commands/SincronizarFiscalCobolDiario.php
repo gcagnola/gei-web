@@ -18,7 +18,8 @@ use Symfony\Component\Console\Output\BufferedOutput;
 final class SincronizarFiscalCobolDiario extends Command
 {
     protected $signature = 'impuestos:cobol-sincronizar-diario
-        {archivo : Nombre SF_DIARIO_xxx.json o ST_DIARIO_xxx.json en storage privado}
+        {archivo : Nombre SF/ST_DIARIO_xxx.json o SF/ST_HISTORICO_xxx.json en storage privado}
+        {--historico : Importación histórica documental, solo Desarrollo, sin fase operativa}
         {--aplicar : Inserción documental en las tablas fiscales}
         {--confirmar= : Para aplicar debe ser IMPORTACION_FISCAL}
         {--operativo= : Después de importar, sincroniza vínculos y servicios; DESARROLLO o PRODUCCION}';
@@ -37,6 +38,9 @@ final class SincronizarFiscalCobolDiario extends Command
         try {
             $operativo = $this->option('operativo');
             $entorno = app()->environment('production') ? 'PRODUCCION' : 'DESARROLLO';
+            if ($this->option('historico') && ($entorno !== 'DESARROLLO' || $operativo !== null)) {
+                throw new RuntimeException('Importación histórica permitida solo en Desarrollo y sin fase operativa.');
+            }
             if ($operativo !== null && ($operativo !== $entorno || ! $this->option('aplicar')
                 || $this->option('confirmar') !== 'IMPORTACION_FISCAL')) {
                 throw new RuntimeException('Fase operativa requiere --aplicar --confirmar=IMPORTACION_FISCAL --operativo='.$entorno);
@@ -112,8 +116,9 @@ final class SincronizarFiscalCobolDiario extends Command
     private function ejecutar(): void
     {
         $nombre = (string) $this->argument('archivo');
-        if (! preg_match('/^(SF|ST)_DIARIO_[a-f0-9]{16}\.json$/D', $nombre)) {
-            throw new RuntimeException('Nombre de archivo fiscal diario no permitido.');
+        $clase = $this->option('historico') ? 'HISTORICO' : 'DIARIO';
+        if (! preg_match('/^(SF|ST)_'.$clase.'_[a-f0-9]{16}\.json$/D', $nombre)) {
+            throw new RuntimeException('Nombre de archivo fiscal no permitido para esta modalidad.');
         }
         $dir = storage_path('app/private/importaciones/impuestos_cobol');
         $ruta = $dir.'/'.$nombre;
@@ -143,7 +148,7 @@ final class SincronizarFiscalCobolDiario extends Command
         $huella = substr(hash('sha256', implode('|', [
             $f['sha256_maepart'], $f['sha256_novpart'], $f['sha256_impacar'],
         ])), 0, 16);
-        if ($f['codigo'] !== $sede.'_DIARIO_'.$huella) {
+        if ($f['codigo'] !== $sede.'_'.$clase.'_'.$huella) {
             throw new RuntimeException('El código no coincide con los tres hashes.');
         }
         foreach (self::TABLAS as $grupo => $tabla) {
