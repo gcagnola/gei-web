@@ -273,7 +273,12 @@ final class PortalCuentaCorrienteController extends Controller
         ]);
         $saldosInicialesHistorial = $historial->saldosIniciales($autorizadas, $fechaDesdeHistorial);
 
+        $fechaCorteAutogestion = \Illuminate\Support\Facades\DB::table('cobol_publicaciones')
+            ->where('estado', 'PUBLICADO')
+            ->max('fecha_cierre');
+
         return view('portal.cuenta-corriente-propietario', compact(
+            'fechaCorteAutogestion',
             'portalUsuario', 'cuentas', 'seleccionada', 'mes', 'fechaDesdeHistorial',
             'resumenSaldosCuentas', 'historialCobolDesde', 'saldosInicialesHistorial'
         ) + [

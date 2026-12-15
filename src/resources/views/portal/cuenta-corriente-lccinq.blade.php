@@ -27,6 +27,12 @@
         {{-- GEI_PORTAL_CTACTE_LIBRO_20261110 --}}
         @include('cuentas-corrientes.partials.lccinq')
 
+        <div class="border rounded bg-white p-3 mb-3">
+            @include('portal.partials.aviso-cuenta-corriente', [
+                'fechaCorteAutogestion' => $snapshot['cierre'] ?? null,
+            ])
+        </div>
+
         <details class="border rounded mt-3"
                  id="gei-historial-gimb68"
                  @if(request()->has('mes') || request()->has('fecha_desde_historial') || request()->has('pagina_historial')) open @endif>

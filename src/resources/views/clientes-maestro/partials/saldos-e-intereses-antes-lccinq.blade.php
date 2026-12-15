@@ -3,7 +3,7 @@
 <div class="card border-secondary-subtle mb-3">
     <div class="card-header bg-light fw-semibold">Saldo inicial y movimientos por cuenta · {{ substr($mes,4,2) }}/{{ substr($mes,0,4) }}</div>
     <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
-        <thead><tr><th>Rol / Cuenta</th><th class="text-end">Saldo inicial*</th><th class="text-end">Debe mes</th><th class="text-end">Haber mes</th><th class="text-end">Saldo final del mes*</th><th class="text-end">Penalidad registrada**</th></tr></thead>
+        <thead><tr><th>Rol / Cuenta</th><th class="text-end">Saldo inicial{{ ($avisoAutogestion ?? false) ? '' : '*' }}</th><th class="text-end">Debe mes</th><th class="text-end">Haber mes</th><th class="text-end">Saldo final del mes{{ ($avisoAutogestion ?? false) ? '' : '*' }}</th><th class="text-end">Penalidad registrada{{ ($avisoAutogestion ?? false) ? '' : '**' }}</th></tr></thead>
         <tbody>
             <tr class="table-secondary fw-semibold">
                 <td colspan="6">SALDOS ANTERIORES AL 01/{{ substr($mes,4,2) }}/{{ substr($mes,0,4) }} — arrastre al inicio del mes seleccionado</td>
@@ -24,8 +24,12 @@
         </tbody>
     </table></div>
     <div class="card-footer bg-white small text-muted">
+        @if($avisoAutogestion ?? false)
+            @include('portal.partials.aviso-cuenta-corriente')
+        @else
         * El saldo inicial corresponde al arrastre de los movimientos anteriores al primer día del mes; el saldo final incluye los movimientos del mes. Proyección Debe − Haber de movimientos operativos que afectan saldo, desde la primera fecha disponible. No sustituye el saldo de cierre conciliado con COBOL ni implica deuda exigible. Se muestra cada cuenta por separado, sin mezclar sedes o roles.<br>
         ** Penalidad almacenada en movimientos de inquilino hasta el corte; NO es la simulación de intereses GIMB38 ni la penalidad acumulada del contrato.
+        @endif
     </div>
 </div>
 @endif

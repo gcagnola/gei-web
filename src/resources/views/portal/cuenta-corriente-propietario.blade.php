@@ -31,6 +31,7 @@
     </div>
 </form>
 @include('clientes-maestro.partials.saldos-e-intereses-antes-lccinq', [
+    'avisoAutogestion' => true,
     'mostrarInteresesPrueba' => false,
     'cuentasInquilinasSimulables' => collect(),
 ])
