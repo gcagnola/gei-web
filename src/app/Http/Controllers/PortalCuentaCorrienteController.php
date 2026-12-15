@@ -26,20 +26,9 @@ final class PortalCuentaCorrienteController extends Controller
 
         // La selección parte exclusivamente de las cuentas asociadas al cliente
         // autenticado. Nunca se consulta una cuenta indicada por URL sin validarla.
-        $cuentas = $portalUsuario->cliente->cuentas
-            ->filter(static fn ($fila): bool => (bool) $fila->activo)
-            ->map(static function ($fila): ?array {
-                $cuenta = preg_replace('/\D+/', '', (string) $fila->cuenta) ?? '';
-                $rol = strtoupper(trim((string) $fila->rol));
-                if (! preg_match('/^[0-9]{11}$/D', $cuenta)
-                    || ! in_array($rol, ['INQUILINO', 'PROPIETARIO'], true)) {
-                    return null;
-                }
-                return ['cuenta' => $cuenta, 'rol' => $rol];
-            })
-            ->filter()
-            ->unique(static fn (array $fila): string => $fila['rol'].'|'.$fila['cuenta'])
-            ->values();
+        $cuentas = \App\Services\Portal\PortalCuentasCorrientesAutorizadas::desdeCliente(
+            $portalUsuario->cliente
+        );
 
         $seleccionada = null;
         $seleccionSolicitud = trim((string) ($datos['seleccion'] ?? ''));
@@ -51,6 +40,12 @@ final class PortalCuentaCorrienteController extends Controller
             abort_unless($seleccionada !== null, 404);
         } else {
             $seleccionada = $cuentas->first();
+        }
+
+        // El propietario consulta el mismo libro y resumen que Administracion.
+        // No pasa por LCCINQ, ni por las simulaciones de intereses de inquilinos.
+        if ($seleccionada !== null && $seleccionada['rol'] === 'PROPIETARIO') {
+            return $this->mostrarPropietario($request, $datos, $portalUsuario, $cuentas, $seleccionada);
         }
 
         $periodo = (string) ($datos['periodo'] ?? '');
@@ -247,6 +242,46 @@ final class PortalCuentaCorrienteController extends Controller
                 substr($cuenta, 0, 4).'/'.substr($cuenta, 4, 5).'/'.substr($cuenta, 9, 2),
         ]);
     }
+
+    private function mostrarPropietario(
+        Request $request,
+        array $datos,
+        \App\Models\PortalUsuario $portalUsuario,
+        \Illuminate\Support\Collection $cuentas,
+        array $seleccionada
+    ): View {
+        $hoy = \Carbon\CarbonImmutable::now('America/Argentina/Cordoba')->toDateString();
+        $mesActual = str_replace('-', '', substr($hoy, 0, 7));
+        $mes = (string) ($datos['mes'] ?? $datos['periodo'] ?? $mesActual);
+        if ($mes === '' || $mes > $mesActual) {
+            $mes = $mesActual;
+        }
+        $fechaDesdeHistorial = (string) ($datos['fecha_desde_historial']
+            ?? substr($mes, 0, 4).'-'.substr($mes, 4, 2).'-01');
+        abort_unless($fechaDesdeHistorial <= $hoy, 422);
+        $mes = str_replace('-', '', substr($fechaDesdeHistorial, 0, 7));
+
+        // La cuenta y el rol ya fueron validados contra el usuario autenticado.
+        $autorizadas = collect([(object) $seleccionada]);
+        $resumenSaldosCuentas = app(\App\Services\CuentaCorrienteSaldosClienteService::class)
+            ->consultar($autorizadas, $mes);
+        $historial = app(\App\Services\CuentaCorrienteHistorialDesdeService::class);
+        $historialCobolDesde = $historial->consultar($autorizadas, $fechaDesdeHistorial);
+        $historialCobolDesde->withPath($request->url())->appends([
+            'seleccion' => $seleccionada['rol'].'|'.$seleccionada['cuenta'],
+            'fecha_desde_historial' => $fechaDesdeHistorial,
+        ]);
+        $saldosInicialesHistorial = $historial->saldosIniciales($autorizadas, $fechaDesdeHistorial);
+
+        return view('portal.cuenta-corriente-propietario', compact(
+            'portalUsuario', 'cuentas', 'seleccionada', 'mes', 'fechaDesdeHistorial',
+            'resumenSaldosCuentas', 'historialCobolDesde', 'saldosInicialesHistorial'
+        ) + [
+            'formatearCuentaCobol' => static fn (string $cuenta): string =>
+                substr($cuenta, 0, 4).'/'.substr($cuenta, 4, 5).'/'.substr($cuenta, 9, 2),
+        ]);
+    }
+
     /**
      * Simulación de deuda y mora SOLO para desarrollo. No es una liquidación exigible.
      * Reconstruye movimientos y TIPOIVA desde el mismo cierre PRUEBA.
