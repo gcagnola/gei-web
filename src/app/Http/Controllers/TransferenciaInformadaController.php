@@ -91,6 +91,18 @@ class TransferenciaInformadaController extends Controller
         abort_unless($archivo->transferencia_informada_id === $transferencia->id, 404);
         abort_unless(Storage::disk('local')->exists($archivo->archivo), 404);
 
-        return Storage::disk('local')->download($archivo->archivo, $archivo->nombre_original);
+        // Los formatos de comprobante admitidos se visualizan en el navegador.
+        // Otros tipos conservan la descarga; no se muestran como contenido activo.
+        $disk = Storage::disk('local');
+        $mime = $disk->mimeType($archivo->archivo);
+
+        if (in_array($mime, ['application/pdf', 'image/jpeg', 'image/png'], true)) {
+            return $disk->response($archivo->archivo, $archivo->nombre_original, [
+                'Content-Type' => $mime,
+                'X-Content-Type-Options' => 'nosniff',
+            ], 'inline');
+        }
+
+        return $disk->download($archivo->archivo, $archivo->nombre_original);
     }
 }

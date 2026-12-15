@@ -35,7 +35,7 @@
                 <hr>
                 <h2 class="h6">Comprobante</h2>
                 @foreach($transferencia->archivos as $archivo)
-                    <a class="btn btn-outline-primary" href="{{ route('transferencias-informadas.archivo', [$transferencia, $archivo]) }}">{{ $archivo->nombre_original }}</a>
+                    <a class="btn btn-outline-primary" href="{{ route('transferencias-informadas.archivo', [$transferencia, $archivo]) }}" target="_blank" data-gei-loading="off" rel="noopener noreferrer">{{ $archivo->nombre_original }}</a>
                 @endforeach
             </div></div>
         </div>

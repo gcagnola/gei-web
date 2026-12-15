@@ -47,7 +47,7 @@
                         </td>
                         <td>
                             @foreach($transferencia->archivos as $archivo)
-                                <a href="{{ route('portal.transferencias.archivo', [$transferencia, $archivo]) }}" class="btn btn-sm btn-outline-primary">Ver</a>
+                                <a href="{{ route('portal.transferencias.archivo', [$transferencia, $archivo]) }}" class="btn btn-sm btn-outline-primary" target="_blank" data-gei-loading="off" rel="noopener noreferrer">Ver</a>
                             @endforeach
                         </td>
                     </tr>
