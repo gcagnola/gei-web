@@ -595,6 +595,9 @@ final class ClienteMaestroController extends Controller
                 $comparacionImpuestos = app(
                     \App\Services\ImpuestosGarantizadosComparacionService::class
                 )->comparar($cuentasProp, $mes, $actividad);
+            } elseif ($tab === 'impuestos') {
+                $actividad = app(\App\Services\ImpuestosGarantizadosListadoService::class)
+                    ->desdeLiquidaciones($actividad);
             }
         } elseif ($tab === 'facturas') {
             $actividad = $documentos->comprobantes($cuentas->pluck('cuenta')->unique()->values()->all(), $mes);

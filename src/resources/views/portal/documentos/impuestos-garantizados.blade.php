@@ -5,7 +5,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
     <div>
         <h1 class="h3 mb-1">Impuestos garantizados</h1>
-        <p class="text-muted mb-0">Documentación de impuestos garantizados asociada a tus liquidaciones.</p>
+        <p class="text-muted mb-0">Documentación de impuestos garantizados asociada a tus cuentas.</p>
     </div>
     <a href="{{ route('portal.inicio') }}" class="btn btn-outline-secondary">Volver</a>
 </div>
@@ -32,19 +32,19 @@
             <thead>
                 <tr>
                     <th>Período</th>
-                    <th>Fecha</th>
                     <th>Cuenta</th>
-                    <th>Comprobante</th>
+                    <th>Nº impuestos</th>
+                    <th class="text-end">Total propietario</th>
                     <th>Impuestos</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($liquidaciones as $liquidacion)
                     <tr>
-                        <td>{{ $liquidacion->periodo_formateado }}</td>
-                        <td>{{ optional($liquidacion->fecha)->format('d/m/Y') ?: '—' }}</td>
-                        <td>{{ $liquidacion->cuenta_impresa ?: $liquidacion->cuenta }}</td>
-                        <td>{{ $liquidacion->comprobante ?: '—' }}</td>
+                        <td>{{ substr($liquidacion->periodo, 4, 2) }}/{{ substr($liquidacion->periodo, 0, 4) }}</td>
+                        <td>{{ $liquidacion->cuenta_impresa }}</td>
+                        <td>{{ $liquidacion->numero_impuestos }}</td>
+                        <td class="text-end">{{ $liquidacion->total_propietario_impuestos === null ? '—' : '$ '.number_format((float) $liquidacion->total_propietario_impuestos, 2, ',', '.') }}</td>
                         <td>
                             @if($liquidacion->impuestos_pdf_disponible)
                                 <a href="{{ route('portal.impuestos-garantizados.ver', $liquidacion->id) }}" class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener">Ver</a>

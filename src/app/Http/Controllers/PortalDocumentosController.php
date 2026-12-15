@@ -220,22 +220,10 @@ final class PortalDocumentosController extends Controller
             ->orderByDesc('periodo')
             ->orderByDesc('fecha')
             ->orderByDesc('id')
-            ->get()
-            ->filter(function ($liquidacion) use ($service) {
-                $ruta = $service->rutaPdfParaLiquidacion(
-                    (string) $liquidacion->periodo,
-                    $liquidacion->pdf_ruta
-                        ? (string) $liquidacion->pdf_ruta
-                        : null,
-                    (string) ($liquidacion->cuenta_impresa ?: $liquidacion->cuenta)
-                );
+            ->get();
 
-                $liquidacion->impuestos_pdf_disponible = $ruta !== null
-                    && Storage::disk('liquidaciones')->exists($ruta);
-
-                return $liquidacion->impuestos_pdf_disponible;
-            })
-            ->values();
+        $disponibles = app(\App\Services\ImpuestosGarantizadosListadoService::class)
+            ->desdeLiquidaciones($disponibles);
 
         $periodos = $disponibles
             ->pluck('periodo')

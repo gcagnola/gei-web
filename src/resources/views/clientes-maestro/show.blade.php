@@ -676,8 +676,8 @@
                             <tr>
                                 <td>{{ substr($liq->periodo,4,2) }}-{{ substr($liq->periodo,0,4) }}</td>
                                 <td class="fw-semibold">{{ $formatearCuentaCobol($liq->cuenta) }}</td>
-                                <td>{{ $v($liq->numero_interno) }}</td>
-                                <td>{{ $v($liq->propietario) }}</td><td class="text-end">{{ $pesos($liq->total_final) }}</td>
+                                <td>{{ $v($tab === 'impuestos' ? $liq->numero_impuestos : $liq->numero_interno) }}</td>
+                                <td>{{ $v($liq->propietario) }}</td><td class="text-end">{{ $pesos($tab === 'impuestos' ? $liq->total_propietario_impuestos : $liq->total_final) }}</td>
                                 <td>
                                     @if($tab === 'liquidaciones' && $liq->pdf_disponible)
                                         <a target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary"
