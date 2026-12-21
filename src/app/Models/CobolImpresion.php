@@ -19,6 +19,7 @@ class CobolImpresion extends Model
         'nombre_cliente',
         'fecha_documento',
         'importe_total',
+        'numero_recibo',
         'estado',
         'pdf_path',
         'recibido_en',

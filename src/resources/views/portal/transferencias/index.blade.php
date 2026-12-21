@@ -24,6 +24,7 @@
                         <th>Cuenta</th>
                         <th class="text-end">Importe</th>
                         <th>Estado</th>
+                        <th>Recibo COBOL</th>
                         <th>Comprobante</th>
                     </tr>
                 </thead>
@@ -46,6 +47,27 @@
                             @endif
                         </td>
                         <td>
+                            @php($recibo = ($recibosCobol ?? [])[$transferencia->id] ?? null)
+                            @if($recibo)
+                                @unless($recibo['exacta'])
+                                    <div class="small text-warning-emphasis">Posible coincidencia</div>
+                                @endunless
+                                <span class="fw-semibold">N.º {{ $recibo['numero'] }}</span>
+                                @unless($recibo['exacta'])
+                                    <div class="small text-muted">Recibo del {{ \Carbon\Carbon::parse($recibo['fecha'])->format('d/m/Y') }}</div>
+                                @endunless
+                                @if($recibo['pdf_disponible'] ?? false)
+                                    <div class="mt-1">
+                                        <a href="{{ route('portal.transferencias.recibo.pdf', $transferencia) }}" class="btn btn-sm btn-outline-primary" target="_blank" data-gei-loading="off" rel="noopener noreferrer">Ver PDF</a>
+                                    </div>
+                                @else
+                                    <div class="small text-muted">PDF no disponible</div>
+                                @endif
+                            @else
+                                <span class="text-muted">—</span>
+                            @endif
+                        </td>
+                        <td>
                             @foreach($transferencia->archivos as $archivo)
                                 <a href="{{ route('portal.transferencias.archivo', [$transferencia, $archivo]) }}" class="btn btn-sm btn-outline-primary" target="_blank" data-gei-loading="off" rel="noopener noreferrer">Ver</a>
                             @endforeach
@@ -53,13 +75,13 @@
                     </tr>
                     @if($transferencia->estado === 'RECHAZADA' && $transferencia->rechazo_motivo)
                         <tr>
-                            <td colspan="6" class="pt-0 border-top-0 text-danger small">
+                            <td colspan="7" class="pt-0 border-top-0 text-danger small">
                                 Motivo: {{ $transferencia->rechazo_motivo }}
                             </td>
                         </tr>
                     @endif
                 @empty
-                    <tr><td colspan="6" class="text-center text-muted py-5">Todavía no informaste transferencias.</td></tr>
+                    <tr><td colspan="7" class="text-center text-muted py-5">Todavía no informaste transferencias.</td></tr>
                 @endforelse
                 </tbody>
             </table>

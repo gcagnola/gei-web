@@ -17,6 +17,7 @@ class CobolImpresionParser
         $fechaDocumento = null;
         $estado = 'DESCONOCIDO';
         $importeTotal = null;
+        $numeroRecibo = null;
 
         if (str_contains($texto, 'LIQUIDACION DE DEUDA')) {
             $tipo = 'LIQUIDACION_DEUDA';
@@ -52,6 +53,7 @@ class CobolImpresionParser
             }
 
             $importeTotal = $this->importeReciboLiquidacion($texto);
+            $numeroRecibo = $this->numeroReciboLiquidacion($texto);
         }
 
         return [
@@ -60,10 +62,44 @@ class CobolImpresionParser
             'nombre_cliente' => $nombreCliente,
             'fecha_documento' => $fechaDocumento,
             'importe_total' => $importeTotal,
+            'numero_recibo' => $numeroRecibo,
             'estado' => $estado,
         ];
     }
 
+
+    /**
+     * El correlativo de seis dígitos está en la última línea de la
+     * cabecera, antes de PESOS, seguido del código de dos dígitos.
+     * No confundirlo con los movimientos enumerados en el detalle.
+     */
+    private function numeroReciboLiquidacion(string $texto): ?string
+    {
+        $cabecera = preg_split('/\bPESOS\b/', $texto, 2)[0] ?? '';
+        $lineas = preg_split('/\r\n|\r|\n|\f/', $cabecera) ?: [];
+        $lineas = array_values(array_filter($lineas, static fn (string $linea): bool => trim($linea) !== ''));
+        $ultima = end($lineas);
+
+        if (! is_string($ultima)) {
+            return null;
+        }
+
+        // Si una impresión contiene cabeceras de distintas cuentas,
+        // no atribuir un número a la primera cuenta elegida por el parser.
+        preg_match_all('/\b[0-9]{4}\/[0-9]{5}\/[0-9]{2}\b/', $cabecera, $cuentas);
+        if (count(array_unique($cuentas[0])) !== 1) {
+            return null;
+        }
+
+        preg_match_all('/(?:^|[ \t])([0-9]{6})[ \t]{2,}[0-9]{2}(?=[ \t]{2,}|[ \t]*$)/', $ultima, $coincidencias);
+        $numeros = array_values(array_unique($coincidencias[1]));
+
+        // Una copia sin correlativo legible tampoco demuestra concordancia.
+        // Original y duplicado válidos imprimen el mismo número.
+        return count($coincidencias[1]) === count($cuentas[0]) && count($numeros) === 1
+            ? $numeros[0]
+            : null;
+    }
 
     private function importeLiquidacionDeuda(string $texto): ?string
     {

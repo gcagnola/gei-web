@@ -134,6 +134,8 @@ Route::prefix('autogestion')->name('portal.')->group(function (): void {
             Route::post('/transferencias', [PortalTransferenciaController::class, 'store'])->name('transferencias.store');
             Route::get('/transferencias/{transferencia}/archivos/{archivo}', [PortalTransferenciaController::class, 'archivo'])
                 ->whereNumber('transferencia')->whereNumber('archivo')->name('transferencias.archivo');
+            Route::get('/transferencias/{transferencia}/recibo/pdf', [PortalTransferenciaController::class, 'reciboPdf'])
+                ->whereNumber('transferencia')->name('transferencias.recibo.pdf');
         });
 
 

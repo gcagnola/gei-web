@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TransferenciaInformada;
 use App\Models\TransferenciaInformadaArchivo;
+use App\Services\Portal\RecibosCobolTransferenciasService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,11 +12,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PortalTransferenciaController extends Controller
 {
-    public function index(): View
+    public function index(RecibosCobolTransferenciasService $recibos): View
     {
         $portalUsuario = Auth::guard('portal')->user();
         $cliente = $portalUsuario->cliente()->with('cuentas')->firstOrFail();
@@ -26,10 +28,16 @@ class PortalTransferenciaController extends Controller
             ->orderByDesc('created_at')
             ->paginate(20);
 
+        $recibosCobol = [];
+        foreach ($transferencias as $transferencia) {
+            $recibosCobol[$transferencia->id] = $recibos->consultar($transferencia);
+        }
+
         return view('portal.transferencias.index', compact(
             'portalUsuario',
             'cliente',
-            'transferencias'
+            'transferencias',
+            'recibosCobol'
         ));
     }
 
@@ -128,6 +136,28 @@ class PortalTransferenciaController extends Controller
             ->with('estado', 'La transferencia fue informada y quedó pendiente de verificación.');
     }
 
+    public function reciboPdf(
+        TransferenciaInformada $transferencia,
+        RecibosCobolTransferenciasService $recibos
+    ): BinaryFileResponse {
+        $portalUsuario = Auth::guard('portal')->user();
+
+        abort_unless($portalUsuario && (int) $transferencia->cliente_id === (int) $portalUsuario->cliente_id, 403);
+
+        $pdf = $recibos->pdf($transferencia);
+        abort_if($pdf === null, 404, 'El PDF del recibo no está disponible.');
+
+        $respuesta = response()->file($pdf['ruta'], [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="Recibo-'.$pdf['numero'].'.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        // BinaryFileResponse puede marcar el archivo como público por defecto.
+        $respuesta->headers->set('Cache-Control', 'private, no-store, max-age=0');
+
+        return $respuesta;
+    }
+
     public function archivo(TransferenciaInformada $transferencia, TransferenciaInformadaArchivo $archivo): StreamedResponse
     {
         $portalUsuario = Auth::guard('portal')->user();
@@ -136,6 +166,17 @@ class PortalTransferenciaController extends Controller
         abort_unless($archivo->transferencia_informada_id === $transferencia->id, 404);
         abort_unless(Storage::disk('local')->exists($archivo->archivo), 404);
 
-        return Storage::disk('local')->download($archivo->archivo, $archivo->nombre_original);
+        $disk = Storage::disk('local');
+        $mime = $disk->mimeType($archivo->archivo);
+
+        if (in_array($mime, ['application/pdf', 'image/jpeg', 'image/png'], true)) {
+            return $disk->response($archivo->archivo, $archivo->nombre_original, [
+                'Content-Type' => $mime,
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ], 'inline');
+        }
+
+        return $disk->download($archivo->archivo, $archivo->nombre_original);
     }
 }

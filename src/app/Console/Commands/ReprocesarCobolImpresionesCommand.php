@@ -50,6 +50,7 @@ class ReprocesarCobolImpresionesCommand extends Command
                     'nombre_cliente' => $datos['nombre_cliente'],
                     'fecha_documento' => $datos['fecha_documento'],
                     'importe_total' => $datos['importe_total'],
+                    'numero_recibo' => $datos['numero_recibo'],
                     'estado' => $datos['estado'],
                 ]);
                 $impresion->save();

@@ -13,7 +13,7 @@ final class PortalBanderasImpuestosTransferenciasTest extends TestCase
     {
         $modulos = [
             'impuestos' => ['impuestos-servicios.index', 'impuestos-servicios.ver'],
-            'transferencias' => ['transferencias.index', 'transferencias.create', 'transferencias.store', 'transferencias.archivo'],
+            'transferencias' => ['transferencias.index', 'transferencias.create', 'transferencias.store', 'transferencias.archivo', 'transferencias.recibo.pdf'],
         ];
         foreach ($modulos as $modulo => $nombres) {
             foreach ($nombres as $nombre) {
@@ -22,6 +22,10 @@ final class PortalBanderasImpuestosTransferenciasTest extends TestCase
                 self::assertContains(VerificarFuncionalidadPortal::class.':'.$modulo, $ruta->gatherMiddleware());
             }
         }
+        $recibo = app('router')->getRoutes()->getByName('portal.transferencias.recibo.pdf');
+        self::assertContains(\App\Http\Middleware\AutenticarPortal::class, $recibo->gatherMiddleware());
+        self::assertNotContains(VerificarFuncionalidadPortal::class.':recibos', $recibo->gatherMiddleware());
+
         foreach (['comprobantes-arca.index', 'comprobantes-arca.ver', 'comprobantes-arca.factura',
             'impuestos-garantizados.index', 'impuestos-garantizados.ver'] as $nombre) {
             $ruta = app('router')->getRoutes()->getByName('portal.'.$nombre);
