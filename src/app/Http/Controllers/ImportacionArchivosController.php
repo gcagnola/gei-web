@@ -39,6 +39,7 @@ class ImportacionArchivosController extends Controller
 
     private const LIQUIDACIONES_OPCIONALES = [
         'dailoc2.sf.txt' => 'dailoc2.SF.txt',
+        'dailoc.st.txt' => 'dailoc.ST.txt',
     ];
 
     private const MESES = [
@@ -756,7 +757,7 @@ class ImportacionArchivosController extends Controller
                         $nombre
                     ));
 
-                $archivosLiquidaciones = collect(self::LIQUIDACIONES)
+                $archivosLiquidaciones = collect($this->liquidacionesObligatorias($periodo))
                     ->values()
                     ->map(fn (string $nombre) => $this->datosArchivoCompatible(
                         "{$directorio}/liquidaciones/{$nombre}",
@@ -764,7 +765,7 @@ class ImportacionArchivosController extends Controller
                         $nombre
                     ));
 
-                $archivosOpcionales = collect(self::LIQUIDACIONES_OPCIONALES)
+                $archivosOpcionales = collect(array_diff_key(self::LIQUIDACIONES_OPCIONALES, $this->liquidacionesObligatorias($periodo)))
                     ->values()
                     ->map(function (string $nombre) use ($directorio) {
                         return array_merge(
@@ -865,6 +866,11 @@ class ImportacionArchivosController extends Controller
         }
     }
 
+    private function liquidacionesObligatorias(string $periodo): array
+    {
+        return self::LIQUIDACIONES;
+    }
+
     private function archivosObligatoriosFaltantes(string $periodo): array
     {
         if (! preg_match('/^(19|20)\d{2}(0[1-9]|1[0-2])$/', $periodo)) {
@@ -880,7 +886,7 @@ class ImportacionArchivosController extends Controller
             }
         }
 
-        foreach (self::LIQUIDACIONES as $nombre) {
+        foreach ($this->liquidacionesObligatorias($periodo) as $nombre) {
             $rutaActual = "{$base}/liquidaciones/{$nombre}";
             $rutaAnterior = "{$base}/{$nombre}";
 

@@ -89,7 +89,8 @@
                 <h2>Archivos por período</h2>
                 <p>
                     Cada período conserva sus 4 archivos COBOL y 7 archivos obligatorios de
-                    liquidación. dailoc2.SF.txt es opcional porque continúa dailoc.SF.txt.
+                    liquidación. dailoc.ST.txt es opcional y se procesa cuando está disponible.
+                    dailoc2.SF.txt es opcional porque continúa dailoc.SF.txt.
                 </p>
             </div>
         </div>

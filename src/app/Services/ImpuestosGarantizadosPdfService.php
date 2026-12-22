@@ -10,7 +10,7 @@ use Symfony\Component\Process\Process;
 
 final class ImpuestosGarantizadosPdfService
 {
-    /** @var array<string, array<string, array<int, int>>> */
+    /** @var array<string, array<string, array<int, array{sucursal: string, numero: int}>>> */
     private array $indiceDailocCache = [];
 
     /** @var array<string, array<int, array<int, string>>> */
@@ -29,7 +29,7 @@ final class ImpuestosGarantizadosPdfService
     {
         $this->validarPeriodo($periodo);
 
-        return array_values(array_keys($this->indiceDailocPorCuenta($periodo)));
+        return array_map('strval', array_keys($this->indiceDailocPorCuenta($periodo)));
     }
 
     public function rutaPdfParaLiquidacion(
@@ -55,8 +55,8 @@ final class ImpuestosGarantizadosPdfService
             return null;
         }
 
-        $numero = (int) $numeros[0];
-        $pdfs = $this->pdfsDailocPorNumero($periodo);
+        $numero = $numeros[0]['numero'];
+        $pdfs = $this->pdfsDailocPorNumero($periodo, $numeros[0]['sucursal']);
         $rutas = $pdfs[$numero] ?? [];
 
         return count($rutas) === 1 ? $rutas[0] : null;
@@ -83,25 +83,64 @@ final class ImpuestosGarantizadosPdfService
     {
         $this->validarPeriodo($periodo);
 
-        $python = $this->python();
-        $script = $this->script();
         $directorio = Storage::path("liquidaciones/periodos/{$periodo}/liquidaciones");
-
-        if ($this->buscarDailoc($directorio) === null) {
+        $sucursales = ['SF'];
+        if ($this->buscarDailoc($directorio, 'SF') === null) {
             throw new RuntimeException("Falta dailoc.SF.txt para el período {$periodo}.");
         }
+        if ($this->buscarDailoc($directorio, 'ST') !== null) {
+            $sucursales[] = 'ST';
+        }
 
-        $salida = Storage::disk('liquidaciones')->path(sprintf(
-            '%s/%s/impuestos_garantizados',
-            substr($periodo, 0, 4),
-            substr($periodo, 4, 2),
-        ));
+        $resultados = [];
+        foreach ($sucursales as $sucursal) {
+            $resultados[$sucursal] = $this->ejecutarSucursal($periodo, $accion, $directorio, $sucursal);
+        }
+
+        // Mantener todas las claves históricas y agregar el detalle por sede.
+        $total = $resultados['SF'];
+        foreach ([
+            'detalles_detectados', 'paginas_cobol', 'pdf_esperados', 'pdf_existentes',
+            'pdf_faltantes', 'pdf_generados', 'validaciones_ok',
+            'validaciones_con_diferencia', 'excepciones_manuales', 'errores',
+        ] as $campo) {
+            $total[$campo] = array_sum(array_column($resultados, $campo));
+        }
+        $total['validacion_ok'] = true;
+        $total['detalle_excepciones'] = [];
+        foreach ($resultados as $sucursal => $resultado) {
+            $total['validacion_ok'] = $total['validacion_ok'] && ($resultado['validacion_ok'] ?? false);
+            foreach ($resultado['detalle_excepciones'] ?? [] as $excepcion) {
+                $total['detalle_excepciones'][] = [...$excepcion, 'sucursal' => $sucursal];
+            }
+        }
+        $total['por_sucursal'] = $resultados;
+        $total['archivos'] = array_column($resultados, 'archivo');
+        $total['santo_tome_disponible'] = isset($resultados['ST']);
+
+        return $total;
+    }
+
+    private function directorioSalida(string $periodo, string $sucursal): string
+    {
+        $base = sprintf('%s/%s/impuestos_garantizados', substr($periodo, 0, 4), substr($periodo, 4, 2));
+        return $sucursal === 'ST' ? $base.'/ST' : $base;
+    }
+
+    /** @return array<string, mixed> */
+    private function ejecutarSucursal(string $periodo, string $accion, string $directorio, string $sucursal): array
+    {
+        $python = $this->python();
+        $script = $this->script();
+        $relativa = $this->directorioSalida($periodo, $sucursal);
+        $salida = Storage::disk('liquidaciones')->path($relativa);
         $resultadoPath = storage_path(
-            "app/private/liquidaciones/tmp/dailoc_{$accion}_{$periodo}_".uniqid('', true).'.json'
+            "app/private/liquidaciones/tmp/dailoc_{$accion}_{$periodo}_{$sucursal}_".uniqid('', true).'.json'
         );
 
         File::ensureDirectoryExists(dirname($resultadoPath));
         if ($accion === 'generar') {
+            unset($this->indiceDailocCache[$periodo], $this->pdfsDailocCache[$periodo.'|'.$sucursal]);
             File::ensureDirectoryExists($salida);
         }
 
@@ -109,6 +148,8 @@ final class ImpuestosGarantizadosPdfService
             $python,
             $script,
             $accion,
+            '--sucursal',
+            $sucursal,
             '--directorio',
             $directorio,
             '--periodo',
@@ -158,27 +199,27 @@ final class ImpuestosGarantizadosPdfService
                         (int) ($resultado['errores'] ?? 0),
                     );
                 }
-                throw new RuntimeException($mensaje !== '' ? $mensaje : 'Falló el proceso DAILOC.');
+                throw new RuntimeException('DAILOC '.$sucursal.': '.($mensaje !== '' ? $mensaje : 'Falló el proceso.'));
             }
 
             if (! is_array($resultado)) {
                 throw new RuntimeException('DAILOC no devolvió un resultado verificable.');
             }
 
+            if (($resultado['sucursal'] ?? null) !== $sucursal) {
+                throw new RuntimeException("El resultado DAILOC no corresponde a {$sucursal}.");
+            }
+
             return [
                 ...$resultado,
-                'salida_relativa' => sprintf(
-                    '%s/%s/impuestos_garantizados/pdf',
-                    substr($periodo, 0, 4),
-                    substr($periodo, 4, 2),
-                ),
+                'salida_relativa' => $relativa.'/pdf',
             ];
         } finally {
             File::delete($resultadoPath);
         }
     }
 
-    /** @return array<string, array<int, int>> */
+    /** @return array<string, array<int, array{sucursal: string, numero: int}>> */
     private function indiceDailocPorCuenta(string $periodo): array
     {
         if (array_key_exists($periodo, $this->indiceDailocCache)) {
@@ -186,59 +227,59 @@ final class ImpuestosGarantizadosPdfService
         }
 
         $indice = [];
-        $relativa = sprintf(
-            '%s/%s/impuestos_garantizados/detalles.jsonl',
-            substr($periodo, 0, 4),
-            substr($periodo, 4, 2),
-        );
-
-        if (Storage::disk('liquidaciones')->exists($relativa)) {
-            $lineas = preg_split(
-                '/\\R/u',
-                Storage::disk('liquidaciones')->get($relativa),
-                -1,
-                PREG_SPLIT_NO_EMPTY
-            ) ?: [];
-
-            foreach ($lineas as $linea) {
-                try {
-                    $detalle = json_decode($linea, true, 512, JSON_THROW_ON_ERROR);
-                } catch (JsonException) {
-                    continue;
+        foreach (['SF', 'ST'] as $sucursal) {
+            foreach ($this->indiceSucursal($periodo, $sucursal) as $cuenta => $numeros) {
+                foreach (array_unique($numeros) as $numero) {
+                    $indice[$cuenta][] = ['sucursal' => $sucursal, 'numero' => (int) $numero];
                 }
-
-                if (! is_array($detalle)) {
-                    continue;
-                }
-
-                $cuenta = preg_replace('/\\D+/', '', (string) ($detalle['cuenta'] ?? '')) ?? '';
-                $numero = (int) ($detalle['numero'] ?? 0);
-                if ($cuenta === '' || $numero <= 0) {
-                    continue;
-                }
-
-                $indice[$cuenta][] = $numero;
             }
         }
-
-        // Compatibilidad con períodos que tengan los PDF generados pero no el
-        // manifiesto JSONL: el encabezado DAILOC contiene cuenta + número de detalle.
-        if ($indice === []) {
-            $indice = $this->indiceDesdeArchivoDailoc($periodo);
-        }
-
-        foreach ($indice as $cuenta => $numeros) {
-            $indice[$cuenta] = array_values(array_unique(array_map('intval', $numeros)));
-        }
-
         return $this->indiceDailocCache[$periodo] = $indice;
     }
 
     /** @return array<string, array<int, int>> */
-    private function indiceDesdeArchivoDailoc(string $periodo): array
+    private function indiceSucursal(string $periodo, string $sucursal): array
+    {
+        $relativa = $this->directorioSalida($periodo, $sucursal).'/detalles.jsonl';
+        if (! Storage::disk('liquidaciones')->exists($relativa)) {
+            return $this->indiceDesdeArchivoDailoc($periodo, $sucursal);
+        }
+
+        $indice = [];
+        $lineas = preg_split(
+            '/\\R/u',
+            Storage::disk('liquidaciones')->get($relativa),
+            -1,
+            PREG_SPLIT_NO_EMPTY
+        ) ?: [];
+
+        foreach ($lineas as $linea) {
+            try {
+                $detalle = json_decode($linea, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                continue;
+            }
+            if (! is_array($detalle) || ($detalle['sede'] ?? 'SF') !== $sucursal) {
+                continue;
+            }
+
+            $cuenta = preg_replace('/\\D+/', '', (string) ($detalle['cuenta'] ?? '')) ?? '';
+            $numero = (int) ($detalle['numero'] ?? 0);
+            if ($cuenta !== '' && $numero > 0) {
+                $indice[$cuenta][] = $numero;
+            }
+        }
+
+        // Un manifiesto existente (incluso vacío) es autoritativo:
+        // no recuperar de la fuente detalles excluidos de la generación.
+        return $indice;
+    }
+
+    /** @return array<string, array<int, int>> */
+    private function indiceDesdeArchivoDailoc(string $periodo, string $sucursal): array
     {
         $directorio = Storage::path("liquidaciones/periodos/{$periodo}/liquidaciones");
-        $origen = $this->buscarDailoc($directorio);
+        $origen = $this->buscarDailoc($directorio, $sucursal);
         if ($origen === null || ! is_file($origen)) {
             return [];
         }
@@ -268,17 +309,14 @@ final class ImpuestosGarantizadosPdfService
     }
 
     /** @return array<int, array<int, string>> */
-    private function pdfsDailocPorNumero(string $periodo): array
+    private function pdfsDailocPorNumero(string $periodo, string $sucursal): array
     {
-        if (array_key_exists($periodo, $this->pdfsDailocCache)) {
-            return $this->pdfsDailocCache[$periodo];
+        $clave = $periodo.'|'.$sucursal;
+        if (array_key_exists($clave, $this->pdfsDailocCache)) {
+            return $this->pdfsDailocCache[$clave];
         }
 
-        $directorio = sprintf(
-            '%s/%s/impuestos_garantizados/pdf',
-            substr($periodo, 0, 4),
-            substr($periodo, 4, 2),
-        );
+        $directorio = $this->directorioSalida($periodo, $sucursal).'/pdf';
         $indice = [];
 
         foreach (Storage::disk('liquidaciones')->files($directorio) as $ruta) {
@@ -289,7 +327,7 @@ final class ImpuestosGarantizadosPdfService
             $indice[(int) $match[1]][] = $ruta;
         }
 
-        return $this->pdfsDailocCache[$periodo] = $indice;
+        return $this->pdfsDailocCache[$clave] = $indice;
     }
 
     private function validarPeriodo(string $periodo): void
@@ -327,9 +365,9 @@ final class ImpuestosGarantizadosPdfService
         return $script;
     }
 
-    private function buscarDailoc(string $directorio): ?string
+    private function buscarDailoc(string $directorio, string $sucursal): ?string
     {
-        foreach (['dailoc.SF.txt', 'dailoc.sf.txt'] as $nombre) {
+        foreach (["dailoc.{$sucursal}.txt", 'dailoc.'.strtolower($sucursal).'.txt'] as $nombre) {
             $path = $directorio.DIRECTORY_SEPARATOR.$nombre;
             if (is_file($path)) {
                 return $path;

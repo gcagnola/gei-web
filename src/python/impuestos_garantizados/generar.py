@@ -31,11 +31,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument('--salida', type=Path, required=True)
     parser.add_argument('--resultado', type=Path, required=True)
     parser.add_argument('--encoding', default='cp1252')
+    parser.add_argument('--sucursal', choices=('SF', 'ST'), default='SF')
     return parser
 
 
-def _buscar_origen(directorio: Path) -> Path | None:
-    for nombre in ('dailoc.SF.txt', 'dailoc.sf.txt'):
+def _buscar_origen(directorio: Path, sucursal: str = 'SF') -> Path | None:
+    for nombre in (f'dailoc.{sucursal}.txt', f'dailoc.{sucursal.lower()}.txt'):
         path = directorio / nombre
         if path.is_file():
             return path
@@ -102,6 +103,7 @@ def _aplicar_excepcion_controlada(periodo: str, validaciones: list[dict]) -> Non
             (periodo, validacion['numero']) in {
                 ('202610', 94),
                 ('202611', 91),
+                ('202612', 90),
             }
             and validacion['cuenta'] == EXCEPCION_DAILOC_202610['cuenta']
             and validacion['estado'] == 'DIFERENCIA'
@@ -122,9 +124,9 @@ def _guardar_json(path: Path, payload: dict) -> None:
 
 def main() -> None:
     args = _parser().parse_args()
-    origen = _buscar_origen(args.directorio)
+    origen = _buscar_origen(args.directorio, args.sucursal)
     if origen is None:
-        print(f'No se encontró dailoc.SF.txt en {args.directorio}', file=sys.stderr)
+        print(f'No se encontró dailoc.{args.sucursal}.txt en {args.directorio}', file=sys.stderr)
         raise SystemExit(2)
 
     detalles = parsear_dailoc(origen, args.encoding)
@@ -146,17 +148,25 @@ def main() -> None:
     periodo = args.periodo
 
     validaciones = _validaciones(detalles)
-    _aplicar_excepcion_controlada(periodo, validaciones)
+    if args.sucursal == 'SF':
+        _aplicar_excepcion_controlada(periodo, validaciones)
+    else:
+        for validacion in validaciones:
+            validacion['motivo_exclusion'] = ''
     excepciones = [v for v in validaciones if v['estado'] == 'EXCLUIDA_MANUAL']
     claves_excluidas = {(v['cuenta'], v['numero']) for v in excepciones}
     detalles_generables = [d for d in detalles if (d.cuenta, d.numero) not in claves_excluidas]
     pdfdir = args.salida / 'pdf'
     esperados = {_nombre_pdf(det) for det in detalles_generables}
+    if len(esperados) != len(detalles_generables):
+        print(f'Colisión de nombres PDF en DAILOC {args.sucursal}.', file=sys.stderr)
+        raise SystemExit(2)
     existentes = sum(1 for nombre in esperados if (pdfdir / nombre).is_file())
 
     resumen = {
         'periodo': periodo,
         'archivo': origen.name,
+        'sucursal': args.sucursal,
         'detalles_detectados': len(detalles),
         'paginas_cobol': sum(x.paginas_cobol for x in detalles),
         'pdf_esperados': len(esperados),

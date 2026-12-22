@@ -24,19 +24,23 @@ final class ImpuestosGarantizadosComparacionService
 
         $disco = Storage::disk('liquidaciones');
 
-        $archivo = sprintf(
-            '%s/%s/impuestos_garantizados/detalles.jsonl',
+        $base = sprintf(
+            '%s/%s/impuestos_garantizados',
             substr($periodo, 0, 4),
             substr($periodo, 4, 2)
         );
 
-        if (!$disco->exists($archivo)) {
-            return collect();
+        $lineas = [];
+
+        foreach ([$base.'/detalles.jsonl', $base.'/ST/detalles.jsonl'] as $archivo) {
+            if ($disco->exists($archivo)) {
+                array_push($lineas, ...(preg_split('/\R/u', $disco->get($archivo)) ?: []));
+            }
         }
 
         $indice = [];
 
-        foreach (preg_split('/\R/u', $disco->get($archivo)) ?: [] as $linea) {
+        foreach ($lineas as $linea) {
 
             $d = json_decode($linea, true);
 

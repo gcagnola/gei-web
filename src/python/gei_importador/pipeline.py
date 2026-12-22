@@ -122,7 +122,12 @@ def interpretar_lote(config: Config) -> LoteInterpretado:
             for movimiento in movimientos
         )
 
-    for nombre in LIQUIDACIONES_ESPERADAS:
+    archivos_liquidaciones = list(LIQUIDACIONES_ESPERADAS)
+    for nombre in ("dailoc.ST.txt", "dailoc.st.txt"):
+        if (liquidaciones_dir / nombre).is_file():
+            archivos_liquidaciones.append(nombre)
+            break
+    for nombre in archivos_liquidaciones:
         resumen, liquidaciones = liquidaciones_parser.validar_archivo(
             liquidaciones_dir / nombre
         )

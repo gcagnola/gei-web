@@ -431,11 +431,33 @@ final class LiquidacionesPropietariosService
                             ->lockForUpdate()
                             ->first();
                         $contenidoHash = hash('sha256', json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-                        $relacion = $this->resolverCuenta((string) $data['cuenta_normalizada']);
+                        $cuenta = (string) $data['cuenta_normalizada'];
+
+                        $sucursalId = match (substr($cuenta, 0, 4)) {
+                            '1202' => 1,
+                            '2202' => 2,
+                            default => throw new RuntimeException(
+                                "Prefijo de cuenta de propietario desconocido: {$cuenta}"
+                            ),
+                        };
+
+                        $sedeEsperada = $sucursalId === 1 ? 'SF' : 'ST';
+
+                        if ($data['sede'] !== $sedeEsperada) {
+                            throw new RuntimeException(
+                                "Sucursal incompatible con la cuenta {$cuenta}."
+                            );
+                        }
+
+                        $relacion = [
+                            ...$this->resolverCuenta($cuenta),
+                            'sucursal_id' => $sucursalId,
+                        ];
 
                         if ($existente !== null && hash_equals((string) $existente->contenido_hash, $contenidoHash)) {
                             if ((int) ($existente->cliente_id ?? 0) !== (int) ($relacion['cliente_id'] ?? 0)
-                                || (int) ($existente->cuenta_corriente_id ?? 0) !== (int) ($relacion['cuenta_corriente_id'] ?? 0)) {
+                                || (int) ($existente->cuenta_corriente_id ?? 0) !== (int) ($relacion['cuenta_corriente_id'] ?? 0)
+                                || (int) ($existente->sucursal_id ?? 0) !== $sucursalId) {
                                 DB::table('liquidaciones_propietarios')
                                     ->where('id', $existente->id)
                                     ->update([...$relacion, 'updated_at' => now()]);
@@ -810,10 +832,19 @@ final class LiquidacionesPropietariosService
         return Storage::path("liquidaciones/periodos/{$periodo}");
     }
 
+    private function archivosLote(string $directorio): array
+    {
+        $archivos = self::ARCHIVOS;
+        if (is_file("{$directorio}/liquidaciones/dailoc.ST.txt")) {
+            $archivos[] = 'dailoc.ST.txt';
+        }
+        return $archivos;
+    }
+
     private function validarArchivos(string $directorio): void
     {
         $faltantes = [];
-        foreach (self::ARCHIVOS as $nombre) {
+        foreach ($this->archivosLote($directorio) as $nombre) {
             if (! is_file("{$directorio}/liquidaciones/{$nombre}")) {
                 $faltantes[] = $nombre;
             }
@@ -826,7 +857,7 @@ final class LiquidacionesPropietariosService
     private function hashLote(string $directorio): string
     {
         $hash = hash_init('sha256');
-        foreach (self::ARCHIVOS as $nombre) {
+        foreach ($this->archivosLote($directorio) as $nombre) {
             hash_update($hash, $nombre."\0");
             hash_update_file($hash, "{$directorio}/liquidaciones/{$nombre}");
         }
