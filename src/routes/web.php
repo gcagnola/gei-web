@@ -77,6 +77,9 @@ Route::prefix('autogestion')->name('portal.')->group(function (): void {
     Route::post('/login', [PortalAuthController::class, 'ingresar'])->middleware('throttle:10,1')->name('login.ingresar');
 
     Route::get('/activar/{token}', [PortalAuthController::class, 'activacion'])->name('activacion.mostrar');
+    Route::get('/solicitar-acceso', [PortalAuthController::class, 'solicitarActivacion'])->name('activacion.solicitar');
+    Route::view('/video', 'portal.auth.video-autogestion')->name('video');
+    Route::post('/solicitar-acceso', [PortalAuthController::class, 'enviarSolicitudActivacion'])->middleware('throttle:5,1')->name('activacion.solicitar.enviar');
     Route::post('/activar', [PortalAuthController::class, 'activar'])->middleware('throttle:10,1')->name('activacion.guardar');
 
     Route::get('/clave-olvidada', fn () => redirect()->route('password.request'))->name('password.request');

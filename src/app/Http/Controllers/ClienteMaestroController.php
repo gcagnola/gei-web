@@ -682,7 +682,14 @@ final class ClienteMaestroController extends Controller
                 ->saldosIniciales($cuentasSinCierre, $fechaDesdeHistorial);
         }
 
+        // El historial contiene direcciones de destinatarios y se limita al mismo
+        // permiso global que ya utiliza la administración de Autogestión.
+        $invitacionesPortal = $administrador && $tab === 'datos'
+            ? app(\App\Services\Portal\PortalCampanaHistorial::class)->paraCliente($operativo->id)
+            : collect();
+
         return view('clientes-maestro.show', [
+            'invitacionesPortal' => $invitacionesPortal,
             'operativo' => $operativo,
             'clientesLateral' => $clientesLateral,
             'periodoActividad' => $periodoActividad,

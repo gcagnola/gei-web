@@ -9,6 +9,9 @@
     <p>Usá el siguiente enlace para definir tu contraseña:</p>
     <p><a href="{{ $urlActivacion }}" style="display:inline-block;padding:12px 20px;background:#962aa8;color:#fff;text-decoration:none;border-radius:6px;">Activar mi acceso</a></p>
     <p>El enlace vence el {{ $venceAt->format('d/m/Y H:i') }}.</p>
+    @if(config('portal.solicitud_publica_enabled'))
+        <p>Si el enlace venció, podés <a href="{{ rtrim((string) config('portal.base_url'), '/') . route('portal.activacion.solicitar', [], false) }}">solicitar un nuevo acceso</a> en cualquier momento.</p>
+    @endif
     <p>Si no solicitaste este acceso, comunicate con Guastavino e Imbert.</p>
 </body>
 </html>

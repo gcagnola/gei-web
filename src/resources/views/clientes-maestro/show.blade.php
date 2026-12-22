@@ -260,6 +260,7 @@
             <h2 class="h6 mb-3">Autogestión</h2>
             @if($administrador)
                 <x-portal-estado-cliente :cliente-id="$operativo->id" />
+                @include('clientes-maestro.partials.campana-autogestion', ['campanaHistorial' => $invitacionesPortal])
             @else
                 <p class="small text-muted mb-0">La administración de accesos de Autogestión está reservada a usuarios autorizados.</p>
             @endif

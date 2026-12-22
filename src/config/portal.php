@@ -4,6 +4,7 @@ return [
     'base_url' => env('PORTAL_URL', env('APP_URL')),
     'activation_hours' => (int) env('PORTAL_ACTIVATION_HOURS', 24),
     'password_reset_minutes' => (int) env('PORTAL_PASSWORD_RESET_MINUTES', 60),
+    'solicitud_publica_enabled' => (bool) env('PORTAL_SOLICITUD_PUBLICA_ENABLED', false),
 
     // Módulos aún no publicados: apagados por defecto en todos los entornos.
     // Para habilitarlos más adelante, cambiar las variables en .env y limpiar la caché.

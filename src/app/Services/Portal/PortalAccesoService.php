@@ -19,25 +19,106 @@ class PortalAccesoService
     /** @return array{portal_usuario: PortalUsuario, enviado: bool, proposito: string, vence_at: mixed} */
     public function enviarDesdeCliente(Cliente $cliente, ?Usuario $usuarioEnvio = null): array
     {
-        $this->validarClienteHabilitable($cliente);
+        return DB::transaction(function () use ($cliente, $usuarioEnvio): array {
+            $cliente = Cliente::query()->lockForUpdate()->findOrFail($cliente->id);
+            $this->validarClienteHabilitable($cliente);
 
-        $portalUsuario = PortalUsuario::query()->firstOrCreate(
-            ['cliente_id' => $cliente->id],
-            ['activo' => true]
-        );
+            $portalUsuario = PortalUsuario::query()->firstOrCreate(
+                ['cliente_id' => $cliente->id],
+                ['activo' => true]
+            );
+            $portalUsuario = PortalUsuario::query()->lockForUpdate()->findOrFail($portalUsuario->id);
 
-        // No reactivar implícitamente un acceso deshabilitado por administración.
-        if (! $portalUsuario->activo) {
-            throw ValidationException::withMessages([
-                'autogestion' => 'El acceso a Autogestión está deshabilitado. Revisar su habilitación antes de enviar enlaces.',
-            ]);
+            // No reactivar implícitamente un acceso deshabilitado por administración.
+            if (! $portalUsuario->activo) {
+                throw ValidationException::withMessages([
+                    'autogestion' => 'El acceso a Autogestión está deshabilitado. Revisar su habilitación antes de enviar enlaces.',
+                ]);
+            }
+
+            $proposito = $portalUsuario->estaActivado()
+                ? PortalToken::PROPOSITO_RECUPERACION
+                : PortalToken::PROPOSITO_ACTIVACION;
+
+            return $this->emitirToken($portalUsuario, $proposito, $usuarioEnvio?->id);
+        });
+    }
+
+    /**
+     * Solicitud pública: nunca emite recuperación de contraseña.
+     * La identidad debe ser unívoca entre clientes canónicos habilitables.
+     */
+    public function solicitarActivacionPublica(string $identificador, string $email): void
+    {
+        $identificador = $this->normalizarIdentificador($identificador);
+        $email = trim($email);
+
+        if ($identificador === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return;
         }
 
-        $proposito = $portalUsuario->estaActivado()
-            ? PortalToken::PROPOSITO_RECUPERACION
-            : PortalToken::PROPOSITO_ACTIVACION;
+        $base = Cliente::query()
+            ->where(function ($query): void {
+                $query->where('activo', true)->orWhereNull('activo');
+            })
+            ->whereNull('id_cliente_canonico')
+            ->whereHas('roles', function ($query): void {
+                $query->whereRaw('UPPER(TRIM(codigo)) IN (?, ?)', ['INQUILINO', 'PROPIETARIO']);
+            });
 
-        return $this->emitirToken($portalUsuario, $proposito, $usuarioEnvio?->id);
+        // Misma prioridad que el inicio de sesión: CUIT primero.
+        // No resolver identidades ambiguas seleccionando por correo.
+        $clientes = (clone $base)->where('cuit', $identificador)->limit(2)->get();
+
+        if ($clientes->isEmpty()) {
+            $clientes = (clone $base)
+                ->where(function ($query): void {
+                    $query->whereNull('cuit')->orWhere('cuit', '');
+                })
+                ->where('numero_documento', $identificador)
+                ->limit(2)
+                ->get();
+        }
+
+        if ($clientes->count() !== 1) {
+            return;
+        }
+
+        $clienteId = $clientes->first()->id;
+
+        DB::transaction(function () use ($clienteId, $identificador, $email): void {
+            $cliente = Cliente::query()->lockForUpdate()->find($clienteId);
+
+            if (! $cliente
+                || $this->identificadorCliente($cliente) !== $identificador
+                || strcasecmp(trim((string) $cliente->email), $email) !== 0) {
+                return;
+            }
+
+            try {
+                $this->validarClienteHabilitable($cliente);
+            } catch (ValidationException) {
+                return;
+            }
+
+            $portalUsuario = PortalUsuario::query()->firstOrCreate(
+                ['cliente_id' => $cliente->id],
+                ['activo' => true]
+            );
+            $portalUsuario = PortalUsuario::query()->lockForUpdate()->findOrFail($portalUsuario->id);
+
+            // No rehabilitar accesos ni permitir que el alta pública sustituya
+            // una contraseña previamente asociada a este cliente.
+            if (! $portalUsuario->activo
+                || $portalUsuario->activado_at !== null
+                || filled($portalUsuario->password)) {
+                return;
+            }
+
+            // Conserva el token vigente si ya existe. No envía a la dirección
+            // ingresada por el visitante: emitirToken usa la registrada en BD.
+            $this->emitirToken($portalUsuario, PortalToken::PROPOSITO_ACTIVACION, null);
+        });
     }
 
     public function buscarPortalUsuarioPorIdentificador(string $identificador): ?PortalUsuario
@@ -130,6 +211,18 @@ class PortalAccesoService
         // fue dado de baja, absorbido o perdió el rol de acceso al portal.
         $requiereActivacion = $proposito === PortalToken::PROPOSITO_RECUPERACION;
 
+        // La activación nunca puede convertirse en recuperación de contraseña,
+        // ni seguir siendo utilizable si cambió el correo de contacto.
+        if ($proposito === PortalToken::PROPOSITO_ACTIVACION
+            && ($token->portalUsuario->estaActivado()
+                || $token->portalUsuario->cliente === null
+                || strcasecmp(
+                    trim((string) $token->enviado_a),
+                    trim((string) $token->portalUsuario->cliente->email)
+                ) !== 0)) {
+            return null;
+        }
+
         return $this->usuarioHabilitado($token->portalUsuario, $requiereActivacion)
             ? $token
             : null;
@@ -216,7 +309,9 @@ class PortalAccesoService
             ->where('proposito', $proposito)
             ->first();
 
-        if ($tokenExistente?->estaVigente()) {
+        if ($tokenExistente?->estaVigente()
+            && ($proposito !== PortalToken::PROPOSITO_ACTIVACION
+                || strcasecmp(trim((string) $tokenExistente->enviado_a), $email) === 0)) {
             return [
                 'portal_usuario' => $portalUsuario,
                 'enviado' => false,
